@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>STL Viewer</title>
+  <script src="/preload.js"></script>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="file-bar">
+        <span id="file-title" class="file-title" title="">No file loaded</span>
+        <select id="file-select" class="file-select hidden" aria-label="Select STL file"></select>
+      </div>
+      <div class="status-bar">
+        <button id="btn-open-local" class="action-btn" type="button" title="Open a local STL file">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          <span>Open STL</span>
+        </button>
+        <input id="local-file-input" type="file" accept=".stl" hidden>
+      </div>
+    </header>
+
+    <main id="viewport-wrap" class="viewport-wrap">
+      <div id="viewport" class="viewport"></div>
+
+      <div id="empty-state" class="empty-state">
+        <div class="empty-icon">
+          <svg width="42" height="42" viewBox="0 0 128 128" fill="none">
+            <polygon points="64,18 106,42 106,86 64,110 22,86 22,42" fill="currentColor" fill-opacity="0.08" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/>
+            <polyline points="22,42 64,66 106,42" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/>
+            <line x1="64" y1="66" x2="64" y2="110" stroke="currentColor" stroke-width="5"/>
+          </svg>
+        </div>
+        <p class="empty-title">No STL loaded</p>
+        <p class="empty-desc">Generate an <code>.stl</code> file in your conversation to preview it automatically, or drag and drop a local <code>.stl</code> file here.</p>
+      </div>
+
+      <div id="drop-overlay" class="drop-overlay hidden">
+        <div class="drop-box">Drop STL file to preview</div>
+      </div>
+
+      <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+      <div id="controls-bar" class="controls-bar hidden">
+        <div class="btn-group" role="group" aria-label="Shading mode">
+          <button type="button" class="ctrl-btn active" data-shade="solid" title="Solid shading">Solid</button>
+          <button type="button" class="ctrl-btn" data-shade="wireframe" title="Wireframe mode">Wire</button>
+          <button type="button" class="ctrl-btn" data-shade="xray" title="Translucent X-Ray mode">X-Ray</button>
+        </div>
+        <div class="btn-group" role="group" aria-label="Camera presets">
+          <button type="button" class="ctrl-btn" data-view="iso" title="Isometric view">Iso</button>
+          <button type="button" class="ctrl-btn" data-view="top" title="Top view (+Z)">Top</button>
+          <button type="button" class="ctrl-btn" data-view="front" title="Front view (-Y)">Front</button>
+          <button type="button" class="ctrl-btn" data-view="right" title="Right view (+X)">Right</button>
+        </div>
+        <div class="btn-group" role="group" aria-label="Helpers">
+          <select id="plate-size" class="plate-select" title="Build plate grid size">
+            <option value="256" selected>Bed 256mm</option>
+            <option value="180">Bed 180mm</option>
+            <option value="350">Bed 350mm</option>
+            <option value="0">Hide Bed</option>
+          </select>
+          <button type="button" id="btn-bbox" class="ctrl-btn" title="Toggle bounding box">Box</button>
+        </div>
+      </div>
+    </main>
+
+    <footer class="metrics-bar" aria-label="Model metrics">
+      <div class="metric">
+        <span class="metric-label">Size (X × Y × Z)</span>
+        <span id="m-dims" class="metric-val">—</span>
+      </div>
+      <div class="metric">
+        <span class="metric-label">Volume</span>
+        <span id="m-vol" class="metric-val">—</span>
+      </div>
+      <div class="metric">
+        <span class="metric-label">Triangles</span>
+        <span id="m-tris" class="metric-val">—</span>
+      </div>
+      <div class="metric">
+        <span class="metric-label">File</span>
+        <span id="m-file" class="metric-val">—</span>
+      </div>
+    </footer>
+  </div>
+
+  <script src="/bundle.js"></script>
+</body>
+</html>
