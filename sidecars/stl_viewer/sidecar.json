@@ -2,19 +2,19 @@
   "command": "node",
   "args": ["main.mjs"],
   "restart_policy": "always",
-  "display_name": "STL Viewer",
-  "description": "Interactive 3D preview for STL files with dimensions, volume, triangle count, build plate grid, and live auto-reload.",
+  "display_name": "3D Printing Project Viewer",
+  "description": "Interactive 3D preview and visual annotation tool for 3D-printable STL files with live auto-reload.",
   "has_web_ui": true,
   "agent_permissions": {
-    "allows_user_interactions": false
+    "allows_user_interactions": true
   },
   "ui_config": {
-    "display_name": "STL Viewer",
+    "display_name": "3D Printing Project Viewer",
     "views": [
       {
         "path": "/",
         "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
-        "title": "STL Viewer"
+        "title": "3D Printing Project Viewer"
       }
     ]
   }

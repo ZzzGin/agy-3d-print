@@ -5,10 +5,10 @@ An Antigravity plugin for previewing 3D-printable `.stl` files generated during 
 ## Features
 
 - **One-click STL preview** from conversation links (`sidecar://antigravity-3d-print/stl_viewer/?file=...`)
+- **Visual 3D annotation & agent feedback**: lock the camera, circle or point at areas on the model, add numbered comments (`#1`, `#2`, …) with raycasted 3D STL coordinates, and submit an annotated screenshot straight to Antigravity
 - **Silent auto-reload** when the agent regenerates or updates the open `.stl` file (preserving your camera angle)
-- **3D printing metrics**: bounding-box dimensions (`X × Y × Z mm`), estimated volume (`cm³`), triangle count, and file size
-- **Build plate reference grid**: `180mm`, `256mm`, `350mm`, or hidden, with automatic Z-up alignment (`Z = 0` on the bed)
-- **Viewport controls**: Solid / Wireframe / X-Ray shading, Iso / Top / Front / Right camera presets, bounding box toggle, and drag-and-drop for local `.stl` files
+- **Dark one-sided PEI build plate**: realistic dark build plate (`180mm`, `256mm`, `350mm`, or off) visible from above and automatically hidden from underneath so you can inspect the `Z = 0` bottom layer freely
+- **Clean studio UI**: full-bleed 3D viewport with a tucked-away Display popover menu (Solid / Wireframe / X-Ray, Iso / Top / Bottom / Front / Right presets, bounding box toggle)
 - **Bundled `stl-preview` skill**: teaches the agent to attach a one-click preview pill whenever it creates or updates an `.stl` file
 
 ## Project Structure
@@ -31,7 +31,8 @@ antigravity-3d-print/
         ├── src/                      # Modular frontend source
         │   ├── main.js               # UI wiring, drag-and-drop, and silent file polling
         │   ├── viewer.js             # Self-contained Three.js StlViewer component
-        │   └── api.js                # Sidecar fetch & query helpers
+        │   ├── annotator.js          # 2D drawing overlay, 3D raycast picking & PNG export
+        │   └── api.js                # Sidecar fetch, annotation save & agent messaging
         └── public/                   # Static runtime assets (zero-install for end users)
             ├── index.html
             ├── styles.css

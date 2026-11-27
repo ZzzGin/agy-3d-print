@@ -2,10 +2,21 @@
  * Minimal STL Viewer Sidecar server.
  *
  * Serves static viewer assets from public/, streams requested .stl files
- * read-only, and resolves .stl files created/referenced in the active
- * Antigravity conversation when opened without an explicit ?file= parameter.
+ * read-only, resolves .stl files from the active Antigravity conversation,
+ * and saves annotated 3D viewport PNG snapshots for the agent to inspect.
  */
-import { closeSync, existsSync, openSync, readFileSync, readdirSync, readSync, realpathSync, statSync } from 'node:fs';
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  readSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +26,8 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = join(__dirname, 'public');
 const ID_RE = /^[0-9a-f-]{8,}$/i;
 const MAX_STL_BYTES = 100 * 1024 * 1024; // 100 MiB
+const MAX_PNG_BYTES = 15 * 1024 * 1024;  // 15 MiB
+const PNG_DATA_URL_PREFIX = 'data:image/png;base64,';
 
 const STATIC = {
   '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
@@ -46,6 +59,22 @@ function findAppDataDirs() {
     if (existsSync(join(fallback, 'brain'))) dirs.push(fallback);
   }
   return dirs;
+}
+
+function resolveAnnotationDir(conv) {
+  // Prefer the conversation's scratch/ dir so the agent can read_file without prompts
+  if (conv && ID_RE.test(conv)) {
+    for (const appData of findAppDataDirs()) {
+      const convDir = join(appData, 'brain', conv);
+      if (existsSync(convDir)) {
+        return join(convDir, 'scratch', 'stl_annotations');
+      }
+    }
+  }
+  if (process.env.ANTIGRAVITY_EXECUTABLE_DATA_DIR) {
+    return join(process.env.ANTIGRAVITY_EXECUTABLE_DATA_DIR, 'annotations');
+  }
+  return join('/tmp', 'antigravity-stl-annotations');
 }
 
 function validateStlPath(target) {
@@ -210,5 +239,43 @@ app.api('/api/stl', (data) => {
     return new Response('read error', { status: 500 });
   }
 }, 'GET');
+
+app.api('/api/annotations', (data) => {
+  const conv = (typeof data?.conversationId === 'string' && data.conversationId) || app.config.conversationId || '';
+  const outDir = resolveAnnotationDir(conv);
+  mkdirSync(outDir, { recursive: true });
+
+  const ts = new Date().toISOString().replace(/[:.]/g, '-');
+  const stem = typeof data?.stlPath === 'string' && data.stlPath
+    ? basename(data.stlPath, extname(data.stlPath)).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 48)
+    : 'model';
+
+  // Support multi-angle snapshots (`images: [{ imageDataUrl, viewLabel }]`) as well as single `imageDataUrl`
+  const rawList = Array.isArray(data?.images) && data.images.length
+    ? data.images
+    : (typeof data?.imageDataUrl === 'string' ? [{ imageDataUrl: data.imageDataUrl }] : []);
+
+  if (!rawList.length || rawList.length > 8) {
+    return new Response('Invalid or empty images payload', { status: 400 });
+  }
+
+  const imagePaths = [];
+  for (let i = 0; i < rawList.length; i++) {
+    const url = typeof rawList[i]?.imageDataUrl === 'string' ? rawList[i].imageDataUrl : '';
+    if (!url.startsWith(PNG_DATA_URL_PREFIX)) {
+      return new Response(`Invalid PNG data URL at index ${i}`, { status: 400 });
+    }
+    const buf = Buffer.from(url.slice(PNG_DATA_URL_PREFIX.length), 'base64');
+    if (!buf.length || buf.length > MAX_PNG_BYTES) {
+      return new Response(`Image too large or empty at index ${i}`, { status: 400 });
+    }
+    const suffix = rawList.length > 1 ? `_view${i + 1}` : '';
+    const outPath = join(outDir, `${stem}_${ts}${suffix}.png`);
+    writeFileSync(outPath, buf);
+    imagePaths.push(outPath);
+  }
+
+  return { ok: true, imagePath: imagePaths[0], imagePaths };
+}, 'POST');
 
 app.run();
