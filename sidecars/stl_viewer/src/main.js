@@ -18,6 +18,7 @@ import {
   sendMessageToAgent,
 } from './api.js';
 import { SpatialAnnotator } from './annotator.js';
+import { SpatialMeasurer } from './measurer.js';
 import { StlViewer } from './viewer.js';
 import { WalkthroughHost } from './walkthrough_host.js';
 
@@ -54,6 +55,10 @@ const state = {
   localMode: false,
   firstPoll: true,
   menuOpen: false,
+  measureEnabled: false,
+  measureTool: 'distance',
+  objMeasureStatus: { count: 0, readout: '' },
+  wkMeasureStatus: { count: 0, readout: '' },
   submitting: false,
 };
 
@@ -75,7 +80,8 @@ const walkthrough = new WalkthroughHost($('walkthrough-frame'), {
     $('btn-wk-xray').classList.toggle('active', xray);
     $('btn-wk-xray').setAttribute('aria-checked', String(xray));
     walkthrough.sendAnnotCommand({ action: 'setColor', color: state.drawColor });
-    walkthrough.sendAnnotCommand({ action: 'setDockOpen', open: unifiedAnnotations.length > 0 });
+    walkthrough.sendAnnotCommand({ action: 'setDockOpen', open: unifiedAnnotations.length > 0 || state.measureEnabled });
+    walkthrough.sendMeasureCommand({ enabled: state.measureEnabled, tool: state.measureTool });
     pushDisplayNumbersToWalkthrough();
   },
   onAnnotationAdded: (wkItem) => {
@@ -98,6 +104,8 @@ const walkthrough = new WalkthroughHost($('walkthrough-frame'), {
   },
   onWalkthroughReset: () => {
     // Only triggered when project.html / STLs actually reloaded from disk
+    state.wkMeasureStatus = { count: 0, readout: '' };
+    updateMeasureUi();
     let changed = false;
     for (let i = unifiedAnnotations.length - 1; i >= 0; i--) {
       if (unifiedAnnotations[i].source === 'walkthrough') {
@@ -107,9 +115,25 @@ const walkthrough = new WalkthroughHost($('walkthrough-frame'), {
     }
     if (changed) syncUnifiedAnnotations();
   },
+  onMeasureStatus: (st) => {
+    state.wkMeasureStatus = st;
+    updateMeasureUi();
+  },
+  onShortcutKey: (key) => {
+    if (key === 'm') setMeasureEnabled(!state.measureEnabled);
+    else if (key === 'Escape' && state.measureEnabled) setMeasureEnabled(false);
+  },
+});
+
+const measurer = new SpatialMeasurer($('measure-canvas'), viewer, {
+  onStatusChange: (st) => {
+    state.objMeasureStatus = { count: st.count, readout: st.readout };
+    updateMeasureUi();
+  },
 });
 
 const annotator = new SpatialAnnotator($('annotate-canvas'), viewer, {
+  isMeasureActive: () => state.measureEnabled,
   onItemAdded: (objItem) => {
     unifiedAnnotations.push({
       uid: objItem.uid,
@@ -169,8 +193,57 @@ function showToast(msg) {
 }
 
 // ---------------------------------------------------------------------------
-// Config Popover Menu
+// 3D Measurement Mode & Config Popover Menu
 // ---------------------------------------------------------------------------
+function updateMeasureUi() {
+  const isWalk = isWalkthroughActive();
+  const activeSt = isWalk ? state.wkMeasureStatus : state.objMeasureStatus;
+
+  $('btn-measure').classList.toggle('active', state.measureEnabled);
+  $('btn-measure').setAttribute('aria-pressed', String(state.measureEnabled));
+  $('measure-bar').classList.toggle('hidden', !state.measureEnabled);
+
+  const count = activeSt.count || 0;
+  const clearBtn = $('btn-measure-clear');
+  clearBtn.disabled = count === 0;
+  clearBtn.textContent = count > 0 ? `Clear (${count})` : 'Clear';
+
+  const fallbackPrompt = state.measureTool === 'diameter'
+    ? 'Hover & click any hole, arch, or shaft edge'
+    : state.measureTool === 'wallgap'
+      ? (isWalk ? 'Click surface for Clearance / Gap / Wall (X-Ray sees inside)' : 'Click any surface to measure Wall / Gap')
+      : 'Click two points to measure';
+  $('measure-readout').textContent = activeSt.readout || fallbackPrompt;
+}
+
+function setMeasureEnabled(enabled) {
+  state.measureEnabled = Boolean(enabled);
+  if (state.measureEnabled) setConfigMenuOpen(false);
+  measurer.setEnabled(state.measureEnabled);
+  walkthrough.sendMeasureCommand({ enabled: state.measureEnabled, tool: state.measureTool });
+  syncDockVisibility();
+  updateMeasureUi();
+}
+
+function setMeasureTool(tool) {
+  if (!['distance', 'diameter', 'wallgap'].includes(tool)) return;
+  state.measureTool = tool;
+  document.querySelectorAll('[data-measure-tool]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.measureTool === tool);
+  });
+  measurer.setTool(tool);
+  walkthrough.sendMeasureCommand({ tool });
+  updateMeasureUi();
+}
+
+function clearActiveMeasurements() {
+  if (isWalkthroughActive()) {
+    walkthrough.sendMeasureCommand({ clear: true });
+  } else {
+    measurer.clearActive();
+  }
+}
+
 function setConfigMenuOpen(open) {
   state.menuOpen = Boolean(open);
   $('config-menu').classList.toggle('hidden', !state.menuOpen);
@@ -184,8 +257,21 @@ document.addEventListener('pointerdown', (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && state.menuOpen) {
-    setConfigMenuOpen(false);
+  const tag = e.target?.tagName;
+  const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || e.target?.isContentEditable;
+  if (!isTyping && (e.key === 'm' || e.key === 'M') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    e.preventDefault();
+    setMeasureEnabled(!state.measureEnabled);
+    return;
+  }
+  if (e.key === 'Escape') {
+    if (state.menuOpen) {
+      setConfigMenuOpen(false);
+    } else if (!isWalkthroughActive() && measurer.cancelPending()) {
+      // Cancelled pending rubber-band start point
+    } else if (state.measureEnabled) {
+      setMeasureEnabled(false);
+    }
   }
 });
 
@@ -261,8 +347,10 @@ function updateHudForTab() {
     renderObjectsPartsList(state.files);
     viewer.resize();
     annotator.resize();
+    measurer.resize();
   }
   syncDockVisibility();
+  updateMeasureUi();
 }
 
 function setActiveTab(tabName, { userInitiated = false } = {}) {
@@ -295,8 +383,8 @@ function syncDockVisibility() {
   const count = unifiedAnnotations.length;
   const hasModel = viewer.hasModel();
   $('comments-drawer').classList.toggle('hidden', count === 0);
-  $('gesture-hint').classList.toggle('hidden', !hasModel || count > 0);
-  walkthrough.sendAnnotCommand({ action: 'setDockOpen', open: count > 0 });
+  $('gesture-hint').classList.toggle('hidden', !hasModel || count > 0 || state.measureEnabled);
+  walkthrough.sendAnnotCommand({ action: 'setDockOpen', open: count > 0 || state.measureEnabled });
   $('dock-count').textContent = `3D Annotations (${count})`;
   updateSubmitButton();
 }
@@ -685,6 +773,8 @@ async function loadFromServer(fileEntry, preserveCamera = false) {
     }
 
     viewer.loadBuffer(buf, { preserveCamera, modelKey });
+    if (preserveCamera) measurer.notifyMeshReloaded(modelKey);
+    else measurer.setModelKey(modelKey);
     annotator.setModelContext({
       key: modelKey,
       filePath: fileEntry.path,
@@ -710,6 +800,8 @@ async function loadLocalFile(file) {
     stlBufferCache.set(modelKey, buf);
 
     viewer.loadBuffer(buf, { preserveCamera: false, modelKey });
+    measurer.notifyMeshReloaded(modelKey);
+    measurer.setModelKey(modelKey);
     annotator.setModelContext({
       key: modelKey,
       filePath: '',
@@ -836,6 +928,14 @@ $('btn-toggle-parts').addEventListener('click', () => {
   $('btn-toggle-parts').setAttribute('aria-expanded', String(!collapsed));
 });
 
+$('btn-measure').addEventListener('click', () => setMeasureEnabled(!state.measureEnabled));
+$('btn-measure-close').addEventListener('click', () => setMeasureEnabled(false));
+$('btn-measure-clear').addEventListener('click', () => clearActiveMeasurements());
+
+document.querySelectorAll('[data-measure-tool]').forEach((btn) => {
+  btn.addEventListener('click', () => setMeasureTool(btn.dataset.measureTool));
+});
+
 $('btn-config-menu').addEventListener('click', () => setConfigMenuOpen(!state.menuOpen));
 
 $('btn-undo').addEventListener('click', () => undoLastAnnotation());
@@ -881,6 +981,7 @@ $('btn-bbox').addEventListener('click', (e) => {
   e.currentTarget.classList.toggle('active', active);
   e.currentTarget.setAttribute('aria-checked', String(active));
   viewer.setBoundingBoxVisible(active);
+  measurer.redraw();
 });
 
 // Walkthrough Config Menu Actions

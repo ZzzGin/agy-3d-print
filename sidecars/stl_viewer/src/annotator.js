@@ -11,12 +11,13 @@ import { isDarkTheme } from './viewer.js';
 let nextObjAnnotUid = 1;
 
 export class SpatialAnnotator {
-  constructor(badgeCanvas, viewer, { onItemAdded, onSelectUid } = {}) {
+  constructor(badgeCanvas, viewer, { onItemAdded, onSelectUid, isMeasureActive } = {}) {
     this.canvas = badgeCanvas;
     this.ctx = badgeCanvas.getContext('2d');
     this.viewer = viewer;
     this.onItemAdded = onItemAdded || (() => {});
     this.onSelectUid = onSelectUid || (() => {});
+    this.isMeasureActive = isMeasureActive || (() => false);
 
     this.drawMode = false;
     this.color = '#ef4444';
@@ -117,13 +118,13 @@ export class SpatialAnnotator {
     return '';
   }
 
-  _syncCursor(hoverBadge = false, eShift = false) {
+  _syncCursor(hoverBadge = false, eShift = false, eAlt = false) {
     const dom = this.viewer.getDomElement();
     if (hoverBadge) {
       dom.style.cursor = 'pointer';
     } else if (this.drawMode || this.shiftDown || eShift || this.activeStroke) {
       dom.style.cursor = 'crosshair';
-    } else {
+    } else if (!this.isMeasureActive() && !eAlt) {
       dom.style.cursor = '';
     }
   }
@@ -149,7 +150,7 @@ export class SpatialAnnotator {
     });
 
     dom.addEventListener('dblclick', (e) => {
-      if (!this.viewer.hasModel()) return;
+      if (!this.viewer.hasModel() || this.isMeasureActive() || e.altKey) return;
       const pt = this._localPoint(e);
       if (this._hitTestBadge(pt.x, pt.y)) return;
 
@@ -200,7 +201,7 @@ export class SpatialAnnotator {
       const pt = this._localPoint(e);
       if (!this.activeStroke) {
         const overBadge = Boolean(this._hitTestBadge(pt.x, pt.y));
-        this._syncCursor(overBadge, e.shiftKey);
+        this._syncCursor(overBadge, e.shiftKey, e.altKey);
         return;
       }
 

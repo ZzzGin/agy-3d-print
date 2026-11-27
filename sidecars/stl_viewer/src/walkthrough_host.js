@@ -115,12 +115,21 @@ const BOOTSTRAP_BRIDGE = `
 `;
 
 export class WalkthroughHost {
-  constructor(iframeEl, { onStateChange, onAnnotationAdded, onAnnotationSelect, onWalkthroughReset } = {}) {
+  constructor(iframeEl, {
+    onStateChange,
+    onAnnotationAdded,
+    onAnnotationSelect,
+    onWalkthroughReset,
+    onMeasureStatus,
+    onShortcutKey,
+  } = {}) {
     this.iframe = iframeEl;
     this.onStateChange = onStateChange || (() => {});
     this.onAnnotationAdded = onAnnotationAdded || (() => {});
     this.onAnnotationSelect = onAnnotationSelect || (() => {});
     this.onWalkthroughReset = onWalkthroughReset || (() => {});
+    this.onMeasureStatus = onMeasureStatus || (() => {});
+    this.onShortcutKey = onShortcutKey || (() => {});
     this.projectDir = '';
     this.loadedSignature = '';
     this._nextSnapId = 1;
@@ -149,6 +158,12 @@ export class WalkthroughHost {
   sendAnnotCommand(cmd) {
     try {
       this.iframe.contentWindow?.postMessage({ type: 'AGY_WK_ANNOT_CMD', ...cmd }, '*');
+    } catch {}
+  }
+
+  sendMeasureCommand(cmd) {
+    try {
+      this.iframe.contentWindow?.postMessage({ type: 'AGY_WK_MEASURE_CMD', ...cmd }, '*');
     } catch {}
   }
 
@@ -187,6 +202,19 @@ export class WalkthroughHost {
 
     if (d.type === 'AGY_WK_ANNOT_SELECT') {
       if (d.uid) this.onAnnotationSelect(d.uid);
+      return;
+    }
+
+    if (d.type === 'AGY_WK_MEASURE_STATUS') {
+      this.onMeasureStatus({
+        count: Number(d.count || 0),
+        readout: String(d.readout || ''),
+      });
+      return;
+    }
+
+    if (d.type === 'AGY_WK_KEY') {
+      if (d.key) this.onShortcutKey(String(d.key));
       return;
     }
 

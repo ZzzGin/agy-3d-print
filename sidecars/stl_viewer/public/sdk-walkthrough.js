@@ -34,6 +34,292 @@
       .join(' ');
   }
 
+  function solveLinear3x3(M, b) {
+    const A = M.map((row, i) => [...row, b[i]]);
+    for (let col = 0; col < 3; col++) {
+      let pivot = col;
+      for (let r = col + 1; r < 3; r++) {
+        if (Math.abs(A[r][col]) > Math.abs(A[pivot][col])) pivot = r;
+      }
+      if (Math.abs(A[pivot][col]) < 1e-10) return null;
+      if (pivot !== col) [A[col], A[pivot]] = [A[pivot], A[col]];
+      const div = A[col][col];
+      for (let c = col; c < 4; c++) A[col][c] /= div;
+      for (let r = 0; r < 3; r++) {
+        if (r === col) continue;
+        const factor = A[r][col];
+        for (let c = col; c < 4; c++) A[r][c] -= factor * A[col][c];
+      }
+    }
+    return [A[0][3], A[1][3], A[2][3]];
+  }
+
+  function fitCircle2D(pts2d) {
+    if (pts2d.length < 4) return null;
+    const M = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+    const rhs = [0, 0, 0];
+    for (const [u, v] of pts2d) {
+      const r2 = u * u + v * v;
+      const row = [u, v, 1];
+      for (let i = 0; i < 3; i++) {
+        rhs[i] += row[i] * r2;
+        for (let j = 0; j < 3; j++) M[i][j] += row[i] * row[j];
+      }
+    }
+    const sol = solveLinear3x3(M, rhs);
+    if (!sol) return null;
+    const cx = sol[0] * 0.5;
+    const cy = sol[1] * 0.5;
+    const rSq = sol[2] + cx * cx + cy * cy;
+    if (rSq <= 1e-4) return null;
+    const radius = Math.sqrt(rSq);
+    if (radius < 0.25 || radius > 500) return null;
+
+    let maxErr = 0;
+    const angles = [];
+    for (const [u, v] of pts2d) {
+      maxErr = Math.max(maxErr, Math.abs(Math.hypot(u - cx, v - cy) - radius));
+      angles.push(Math.atan2(v - cy, u - cx));
+    }
+    if (maxErr > Math.max(0.06, radius * 0.018)) return null;
+
+    let totalTurn = 0;
+    for (let i = 1; i < angles.length; i++) {
+      let da = angles[i] - angles[i - 1];
+      while (da > Math.PI) da -= Math.PI * 2;
+      while (da < -Math.PI) da += Math.PI * 2;
+      totalTurn += Math.abs(da);
+    }
+    if (totalTurn < (70 * Math.PI) / 180) return null;
+    return { cx, cy, radius };
+  }
+
+  function extractLocalCadFeatures(THREE, geometry) {
+    const empty = { corners: [], midpoints: [], edges: [], circles: [] };
+    if (!geometry) return empty;
+    const pos = geometry.getAttribute('position');
+    if (!pos || pos.count < 3) return empty;
+
+    const verts = [];
+    const vertMap = new Map();
+    const qKey = (v) => `${Math.round(v.x * 200)},${Math.round(v.y * 200)},${Math.round(v.z * 200)}`;
+    const getVid = (v) => {
+      const k = qKey(v);
+      let id = vertMap.get(k);
+      if (id === undefined) {
+        id = verts.length;
+        verts.push(v.clone());
+        vertMap.set(k, id);
+      }
+      return id;
+    };
+
+    const edgeFaces = new Map();
+    const indexAttr = geometry.getIndex();
+    const triCount = indexAttr ? Math.floor(indexAttr.count / 3) : Math.floor(pos.count / 3);
+    if (triCount > 60000) return empty;
+
+    const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3(), tmpC = new THREE.Vector3();
+    const uVec = new THREE.Vector3(), vVec = new THREE.Vector3();
+
+    for (let t = 0; t < triCount; t++) {
+      const i0 = indexAttr ? indexAttr.getX(t * 3) : t * 3;
+      const i1 = indexAttr ? indexAttr.getX(t * 3 + 1) : t * 3 + 1;
+      const i2 = indexAttr ? indexAttr.getX(t * 3 + 2) : t * 3 + 2;
+      tmpA.fromBufferAttribute(pos, i0);
+      tmpB.fromBufferAttribute(pos, i1);
+      tmpC.fromBufferAttribute(pos, i2);
+
+      uVec.subVectors(tmpB, tmpA);
+      vVec.subVectors(tmpC, tmpA);
+      const n = new THREE.Vector3().crossVectors(uVec, vVec);
+      if (n.lengthSq() < 1e-10) continue;
+      n.normalize();
+
+      const va = getVid(tmpA), vb = getVid(tmpB), vc = getVid(tmpC);
+      for (const [p0, p1] of [[va, vb], [vb, vc], [vc, va]]) {
+        if (p0 === p1) continue;
+        const a = Math.min(p0, p1), b = Math.max(p0, p1);
+        const ek = `${a}:${b}`;
+        let list = edgeFaces.get(ek);
+        if (!list) {
+          list = { a, b, normals: [] };
+          edgeFaces.set(ek, list);
+        }
+        list.normals.push(n);
+      }
+    }
+
+    const edges = [];
+    const midpoints = [];
+    const adj = new Map();
+    const addAdj = (u, v, eIdx) => {
+      if (!adj.has(u)) adj.set(u, []);
+      adj.get(u).push({ to: v, eIdx });
+    };
+
+    for (const { a, b, normals } of edgeFaces.values()) {
+      let isCrease = normals.length === 1;
+      if (!isCrease && normals.length >= 2 && normals[0].dot(normals[1]) < 0.94) {
+        isCrease = true;
+      }
+      if (!isCrease) continue;
+      const pA = verts[a], pB = verts[b];
+      const len = pA.distanceTo(pB);
+      if (len < 0.05) continue;
+      const eIdx = edges.length;
+      edges.push({ a, b, pA, pB, len });
+      if (len >= 1.5) {
+        midpoints.push(new THREE.Vector3().addVectors(pA, pB).multiplyScalar(0.5));
+      }
+      addAdj(a, b, eIdx);
+      addAdj(b, a, eIdx);
+    }
+
+    const corners = [];
+    for (const [vid, nbrs] of adj.entries()) {
+      if (nbrs.length !== 2) {
+        corners.push(verts[vid]);
+      } else {
+        const d0 = new THREE.Vector3().subVectors(verts[vid], verts[nbrs[0].to]).normalize();
+        const d1 = new THREE.Vector3().subVectors(verts[nbrs[1].to], verts[vid]).normalize();
+        if (d0.dot(d1) < Math.cos((36 * Math.PI) / 180)) {
+          corners.push(verts[vid]);
+        }
+      }
+    }
+
+    const usedEdge = new Uint8Array(edges.length);
+    const circles = [];
+    const minTurnCos = Math.cos((40 * Math.PI) / 180);
+    const maxTurnCos = Math.cos((0.35 * Math.PI) / 180);
+
+    for (let startE = 0; startE < edges.length; startE++) {
+      if (usedEdge[startE]) continue;
+      const e0 = edges[startE];
+      if (e0.len > 25) continue;
+
+      const growDir = (fromVid, curVid, refNormal, prevLen) => {
+        const chainVids = [];
+        let prevV = fromVid, currV = curVid, curLen = prevLen;
+        let planeN = refNormal ? refNormal.clone() : null;
+
+        for (let step = 0; step < 512; step++) {
+          const nbrs = adj.get(currV) || [];
+          const dIn = new THREE.Vector3().subVectors(verts[currV], verts[prevV]).normalize();
+          let bestNext = null;
+          for (const cand of nbrs) {
+            if (cand.to === prevV || usedEdge[cand.eIdx]) continue;
+            const ce = edges[cand.eIdx];
+            const ratio = ce.len / curLen;
+            if (ratio < 0.5 || ratio > 2.0) continue;
+            const dOut = new THREE.Vector3().subVectors(verts[cand.to], verts[currV]).normalize();
+            const turnDot = dIn.dot(dOut);
+            if (turnDot < minTurnCos || turnDot > maxTurnCos) continue;
+            const cross = new THREE.Vector3().crossVectors(dIn, dOut);
+            if (cross.lengthSq() < 1e-6) continue;
+            cross.normalize();
+            if (planeN && cross.dot(planeN) < 0.96) continue;
+            bestNext = { cand, cross, len: ce.len };
+            break;
+          }
+          if (!bestNext) break;
+          if (!planeN) planeN = bestNext.cross;
+          usedEdge[bestNext.cand.eIdx] = 1;
+          chainVids.push(bestNext.cand.to);
+          prevV = currV;
+          currV = bestNext.cand.to;
+          curLen = bestNext.len;
+          if (currV === e0.a || currV === e0.b) break;
+        }
+        return { chainVids, planeN };
+      };
+
+      usedEdge[startE] = 1;
+      const fwd = growDir(e0.a, e0.b, null, e0.len);
+      const bwdPlane = fwd.planeN ? fwd.planeN.clone().negate() : null;
+      const bwd = growDir(e0.b, e0.a, bwdPlane, e0.len);
+      const orderedVids = [...bwd.chainVids.reverse(), e0.a, e0.b, ...fwd.chainVids];
+      if (orderedVids.length < 6) continue;
+
+      const planeN = fwd.planeN || (bwd.planeN ? bwd.planeN.clone().negate() : null);
+      if (!planeN) continue;
+
+      const origin = verts[orderedVids[0]];
+      const uAxis = new THREE.Vector3().subVectors(verts[orderedVids[1]], origin).normalize();
+      const vAxis = new THREE.Vector3().crossVectors(planeN, uAxis).normalize();
+      const pts2d = orderedVids.map((vid) => {
+        const rel = new THREE.Vector3().subVectors(verts[vid], origin);
+        return [rel.dot(uAxis), rel.dot(vAxis)];
+      });
+
+      const fit = fitCircle2D(pts2d);
+      if (!fit) continue;
+      const localCenter = origin.clone()
+        .addScaledVector(uAxis, fit.cx)
+        .addScaledVector(vAxis, fit.cy);
+
+      const dup = circles.some(
+        (c) => c.localCenter.distanceTo(localCenter) < 0.25 && Math.abs(c.radius - fit.radius) < 0.12,
+      );
+      if (dup) continue;
+
+      const localRing = [];
+      for (let i = 0; i <= 48; i++) {
+        const ang = (i / 48) * Math.PI * 2;
+        localRing.push(
+          localCenter.clone()
+            .addScaledVector(uAxis, Math.cos(ang) * fit.radius)
+            .addScaledVector(vAxis, Math.sin(ang) * fit.radius),
+        );
+      }
+      circles.push({
+        localCenter,
+        radius: fit.radius,
+        diameter: fit.radius * 2,
+        localRing,
+      });
+    }
+
+    return { corners, midpoints, edges, circles };
+  }
+
+  function drawMeasurePill(ctx, x, y, text, { bg = 'rgba(20, 22, 26, 0.88)', fg = '#ffffff', border = 'rgba(255,255,255,0.22)', selected = false } = {}) {
+    ctx.save();
+    ctx.font = '600 11px "Google Sans Code", ui-monospace, SFMono-Regular, Menlo, monospace';
+    const padX = 7, h = 21;
+    const tw = ctx.measureText(text).width;
+    const w = tw + padX * 2;
+    const rx = x - w / 2, ry = y - h / 2, r = 6;
+
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.28)';
+    ctx.shadowBlur = 6;
+    ctx.shadowOffsetY = 2;
+
+    ctx.beginPath();
+    ctx.moveTo(rx + r, ry);
+    ctx.arcTo(rx + w, ry, rx + w, ry + h, r);
+    ctx.arcTo(rx + w, ry + h, rx, ry + h, r);
+    ctx.arcTo(rx, ry + h, rx, ry, r);
+    ctx.arcTo(rx, ry, rx + w, ry, r);
+    ctx.closePath();
+    ctx.fillStyle = bg;
+    ctx.fill();
+
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.lineWidth = selected ? 1.8 : 1;
+    ctx.strokeStyle = border;
+    ctx.stroke();
+
+    ctx.fillStyle = fg;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, x, y + 0.5);
+    ctx.restore();
+    return { x: rx, y: ry, w, h };
+  }
+
   window.initProjectWalkthrough = async function initProjectWalkthrough(spec) {
     const THREE = window.THREE;
     if (!THREE) throw new Error('window.THREE is required before calling initProjectWalkthrough');
@@ -54,6 +340,8 @@
     const canvas = el('canvas', 'wk-canvas');
     const badgeCanvas = el('canvas', 'wk-annotate-canvas');
     const badgeCtx = badgeCanvas.getContext('2d');
+    const measureCanvas = el('canvas', 'wk-measure-canvas');
+    const measureCtx = measureCanvas.getContext('2d');
 
     // 1. Left column: Top-Left Step Info Card + Vertical Timeline Scrubber Pill
     const leftRail = el('div', 'wk-left-rail');
@@ -142,6 +430,7 @@
       ['Ctrl / Cmd + Scroll', 'Zoom in / out'],
       ['Double-click', 'Pin on surface'],
       ['Shift + Drag', 'Draw 3D ink'],
+      ['M / Alt + Click', 'Measure size'],
     ];
     for (const [k, label] of hints) {
       const row = el('div', 'wk-hint-row');
@@ -149,7 +438,7 @@
       hint.appendChild(row);
     }
 
-    stage.append(canvas, badgeCanvas, leftRail, partsPanel, hint);
+    stage.append(canvas, badgeCanvas, measureCanvas, leftRail, partsPanel, hint);
     document.body.appendChild(stage);
 
     // Three.js scene setup (preserveDrawingBuffer for crisp multi-angle snapshot capture)
@@ -255,6 +544,12 @@
     });
 
     const assemblyRadius = clamp(maxPartRadius * 1.25 || 55, 16, 260);
+    const meshFeatures = new Map();
+    for (const m of pickableMeshes) {
+      if (meshMeta.get(m)?.isPart) {
+        meshFeatures.set(m, extractLocalCadFeatures(THREE, m.geometry));
+      }
+    }
     const annotationsGroup = new THREE.Group();
     scene.add(annotationsGroup);
     const raycaster = new THREE.Raycaster();
@@ -783,13 +1078,540 @@
       return '';
     }
 
-    function syncCursor(hoverBadge = false, eShift = false) {
+    function syncCursor(hoverBadge = false, eShift = false, eAlt = false) {
       if (hoverBadge) {
         canvas.style.cursor = 'pointer';
       } else if (shiftDown || eShift || activeStroke) {
         canvas.style.cursor = 'crosshair';
-      } else {
+      } else if (!measureEnabled && !eAlt) {
         canvas.style.cursor = '';
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Kinematic 3D Spatial Measurement & Cross-Part Clearance Probe
+    // -------------------------------------------------------------------------
+    let measureEnabled = false;
+    let measureTool = 'distance'; // 'distance' | 'diameter' | 'wallgap'
+    let measurePending = null;    // { mesh, localPoint, worldPoint, label }
+    let measureHover = null;
+    let measureSelectedIdx = -1;
+    let measurePillBoxes = [];
+    const measureItems = [];
+
+    function isMeshMeasurable(m) {
+      return Boolean(m && m.visible && (m.material?.opacity ?? 1) >= 0.05);
+    }
+
+    function projectWorldPt(wp) {
+      const w = stage.clientWidth || 1;
+      const h = stage.clientHeight || 1;
+      const ndc = wp.clone().project(camera);
+      if (ndc.z < -1 || ndc.z > 1) return null;
+      return {
+        x: (ndc.x * 0.5 + 0.5) * w,
+        y: (-ndc.y * 0.5 + 0.5) * h,
+      };
+    }
+
+    function hitTestMeasurePill(x, y) {
+      for (let i = measurePillBoxes.length - 1; i >= 0; i--) {
+        const b = measurePillBoxes[i];
+        if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) {
+          return b.idx;
+        }
+      }
+      return -1;
+    }
+
+    function findMeasureHover(sx, sy, forceDistance = false, preferWall = false) {
+      scene.updateMatrixWorld(true);
+      const visibleMeshes = pickableMeshes.filter(isMeshMeasurable);
+      if (!visibleMeshes.length) return null;
+
+      const surfHit = pickSurface(sx, sy);
+
+      if (measureTool === 'diameter' && !forceDistance) {
+        let best = null;
+        let bestDistPx = 28;
+        for (const m of visibleMeshes) {
+          const feats = meshFeatures.get(m);
+          if (!feats) continue;
+          const scale = Math.cbrt(Math.abs(m.matrixWorld.determinant())) || 1;
+          for (const lc of feats.circles) {
+            const wc = lc.localCenter.clone().applyMatrix4(m.matrixWorld);
+            const pc = projectWorldPt(wc);
+            if (pc) {
+              const dc = Math.hypot(sx - pc.x, sy - pc.y);
+              if (dc < bestDistPx) {
+                bestDistPx = dc;
+                best = { mesh: m, localCircle: lc, scale, worldCenter: wc };
+              }
+            }
+            for (let i = 0; i < lc.localRing.length; i += 2) {
+              const wr = lc.localRing[i].clone().applyMatrix4(m.matrixWorld);
+              const pr = projectWorldPt(wr);
+              if (!pr) continue;
+              const dr = Math.hypot(sx - pr.x, sy - pr.y);
+              if (dr < bestDistPx) {
+                bestDistPx = dr;
+                best = { mesh: m, localCircle: lc, scale, worldCenter: wc };
+              }
+            }
+          }
+        }
+        if (!best) return null;
+        return {
+          kind: 'circle',
+          mesh: best.mesh,
+          localCircle: best.localCircle,
+          diameter: best.localCircle.diameter * best.scale,
+          radius: best.localCircle.radius * best.scale,
+          worldPoint: best.worldCenter,
+        };
+      }
+
+      if (measureTool === 'wallgap' && !forceDistance) {
+        if (!surfHit) return null;
+        const meshA = surfHit.mesh;
+        const p0 = surfHit.worldPoint;
+        const n = surfHit.worldNormal;
+
+        const savedSides = visibleMeshes.map((m) => m.material?.side);
+        let wallDist = null, wallPt = null;
+        let gapDist = null, gapPt = null, gapMesh = null;
+        try {
+          for (const m of visibleMeshes) {
+            if (m.material) m.material.side = THREE.DoubleSide;
+          }
+
+          raycaster.set(p0.clone().addScaledVector(n, -0.02), n.clone().negate());
+          raycaster.far = 300;
+          const inHits = raycaster.intersectObject(meshA, false);
+          if (inHits.length > 0 && inHits[0].distance > 0.04) {
+            wallDist = inHits[0].distance + 0.02;
+            wallPt = inHits[0].point.clone();
+          }
+
+          raycaster.set(p0.clone().addScaledVector(n, 0.015), n.clone());
+          raycaster.far = 250;
+          const outHits = raycaster.intersectObjects(visibleMeshes, false);
+          if (outHits.length > 0 && outHits[0].distance > 0.02) {
+            gapDist = outHits[0].distance + 0.015;
+            gapPt = outHits[0].point.clone();
+            gapMesh = outHits[0].object;
+          }
+        } finally {
+          visibleMeshes.forEach((m, idx) => {
+            if (m.material && savedSides[idx] !== undefined) m.material.side = savedSides[idx];
+          });
+          raycaster.far = Infinity;
+        }
+
+        const gapLabel = gapMesh && gapMesh !== meshA ? 'Clearance' : 'Gap';
+        const useGap = !preferWall && gapDist !== null && gapDist <= 80;
+        const activeKind = useGap
+          ? gapLabel
+          : (wallDist !== null ? 'Wall' : (gapDist !== null ? gapLabel : null));
+        if (!activeKind) return null;
+
+        const chosenEndWorld = activeKind === 'Wall' ? wallPt : gapPt;
+        const chosenEndMesh = activeKind === 'Wall' ? meshA : gapMesh;
+
+        return {
+          kind: 'wallgap',
+          probeKind: activeKind,
+          meshA,
+          localA: meshA.worldToLocal(p0.clone()),
+          meshB: chosenEndMesh,
+          localB: chosenEndMesh.worldToLocal(chosenEndWorld.clone()),
+          startWorld: p0,
+          endWorld: chosenEndWorld,
+          dist: activeKind === 'Wall' ? wallDist : gapDist,
+          wallDist,
+          gapDist,
+          gapLabel,
+        };
+      }
+
+      // Distance tool with multi-part magnetic CAD feature snapping
+      const refDepth = surfHit ? surfHit.worldPoint.distanceTo(camera.position) : Infinity;
+      const isNearVisible = (wp) => {
+        if (!Number.isFinite(refDepth)) return true;
+        return wp.distanceTo(camera.position) <= refDepth + Math.max(3.5, assemblyRadius * 0.08);
+      };
+
+      // Prefer opaque printable parts first when X-Ray is active
+      const sortedMeshes = [...visibleMeshes].sort(
+        (a, b) => ((b.material?.opacity ?? 1) >= 0.45 ? 1 : 0) - ((a.material?.opacity ?? 1) >= 0.45 ? 1 : 0),
+      );
+
+      let bestSnap = null;
+      let bestPx = 13;
+      for (const m of sortedMeshes) {
+        const feats = meshFeatures.get(m);
+        if (!feats) continue;
+        for (const lv of feats.corners) {
+          const wv = lv.clone().applyMatrix4(m.matrixWorld);
+          if (!isNearVisible(wv)) continue;
+          const p = projectWorldPt(wv);
+          if (!p) continue;
+          const d = Math.hypot(sx - p.x, sy - p.y);
+          if (d < bestPx) {
+            bestPx = d;
+            bestSnap = { kind: 'vertex', label: 'Corner', mesh: m, localPoint: lv.clone(), worldPoint: wv };
+          }
+        }
+      }
+      if (bestSnap) return bestSnap;
+
+      bestPx = 15;
+      for (const m of sortedMeshes) {
+        const feats = meshFeatures.get(m);
+        if (!feats) continue;
+        const scale = Math.cbrt(Math.abs(m.matrixWorld.determinant())) || 1;
+        for (const lc of feats.circles) {
+          const wc = lc.localCenter.clone().applyMatrix4(m.matrixWorld);
+          if (!isNearVisible(wc)) continue;
+          const p = projectWorldPt(wc);
+          if (!p) continue;
+          const d = Math.hypot(sx - p.x, sy - p.y);
+          if (d < bestPx) {
+            bestPx = d;
+            bestSnap = {
+              kind: 'center',
+              label: `Center ⌀${(lc.diameter * scale).toFixed(2)}`,
+              mesh: m,
+              localPoint: lc.localCenter.clone(),
+              worldPoint: wc,
+              localCircle: lc,
+            };
+          }
+        }
+      }
+      if (bestSnap) return bestSnap;
+
+      bestPx = 11;
+      for (const m of sortedMeshes) {
+        const feats = meshFeatures.get(m);
+        if (!feats) continue;
+        for (const lm of feats.midpoints) {
+          const wm = lm.clone().applyMatrix4(m.matrixWorld);
+          if (!isNearVisible(wm)) continue;
+          const p = projectWorldPt(wm);
+          if (!p) continue;
+          const d = Math.hypot(sx - p.x, sy - p.y);
+          if (d < bestPx) {
+            bestPx = d;
+            bestSnap = { kind: 'midpoint', label: 'Midpoint', mesh: m, localPoint: lm.clone(), worldPoint: wm };
+          }
+        }
+      }
+      if (bestSnap) return bestSnap;
+
+      bestPx = 10;
+      for (const m of sortedMeshes) {
+        const feats = meshFeatures.get(m);
+        if (!feats) continue;
+        for (const e of feats.edges) {
+          const wa = e.pA.clone().applyMatrix4(m.matrixWorld);
+          const wb = e.pB.clone().applyMatrix4(m.matrixWorld);
+          const pa = projectWorldPt(wa);
+          const pb = projectWorldPt(wb);
+          if (!pa || !pb) continue;
+          const vx = pb.x - pa.x, vy = pb.y - pa.y;
+          const lenSq = vx * vx + vy * vy;
+          if (lenSq < 1) continue;
+          const t = clamp(((sx - pa.x) * vx + (sy - pa.y) * vy) / lenSq, 0, 1);
+          const px = pa.x + t * vx, py = pa.y + t * vy;
+          const d = Math.hypot(sx - px, sy - py);
+          if (d < bestPx) {
+            const wp = new THREE.Vector3().lerpVectors(wa, wb, t);
+            if (!isNearVisible(wp)) continue;
+            bestPx = d;
+            bestSnap = {
+              kind: 'edge',
+              label: 'Edge',
+              mesh: m,
+              localPoint: new THREE.Vector3().lerpVectors(e.pA, e.pB, t),
+              worldPoint: wp,
+            };
+          }
+        }
+      }
+      if (bestSnap) return bestSnap;
+
+      if (surfHit) {
+        return {
+          kind: 'surface',
+          label: surfHit.meta?.partLabel || 'Surface',
+          mesh: surfHit.mesh,
+          localPoint: surfHit.localPoint.clone(),
+          worldPoint: surfHit.worldPoint.clone(),
+        };
+      }
+      return null;
+    }
+
+    function emitMeasureStatus() {
+      let readout = '';
+      if (measureHover) {
+        const h = measureHover;
+        if (h.kind === 'circle') {
+          readout = `⌀ ${h.diameter.toFixed(2)} mm  (R ${h.radius.toFixed(2)} mm)`;
+        } else if (h.kind === 'wallgap') {
+          const partsOut = [];
+          if (h.gapDist !== null) partsOut.push(`${h.gapLabel} ${h.gapDist.toFixed(2)} mm`);
+          if (h.wallDist !== null) partsOut.push(`Wall ${h.wallDist.toFixed(2)} mm`);
+          readout = partsOut.join('  ·  ');
+        } else if (measurePending && h.worldPoint) {
+          const aW = measurePending.localPoint.clone().applyMatrix4(measurePending.mesh.matrixWorld);
+          const bW = h.worldPoint;
+          const d = aW.distanceTo(bW);
+          const dx = Math.abs(bW.x - aW.x), dy = Math.abs(bW.z - aW.z), dz = Math.abs(bW.y - aW.y);
+          readout = `${d.toFixed(2)} mm  (ΔX ${dx.toFixed(2)} · ΔY ${dy.toFixed(2)} · ΔZ ${dz.toFixed(2)})`;
+        } else if (h.label) {
+          readout = measurePending ? `Click 2nd point (${h.label})` : `Snap: ${h.label}`;
+        }
+      } else if (measureSelectedIdx >= 0 && measureItems[measureSelectedIdx]) {
+        const it = measureItems[measureSelectedIdx];
+        if (it.type === 'distance' && isMeshMeasurable(it.meshA) && isMeshMeasurable(it.meshB)) {
+          const aW = it.localA.clone().applyMatrix4(it.meshA.matrixWorld);
+          const bW = it.localB.clone().applyMatrix4(it.meshB.matrixWorld);
+          const d = aW.distanceTo(bW);
+          const dx = Math.abs(bW.x - aW.x), dy = Math.abs(bW.z - aW.z), dz = Math.abs(bW.y - aW.y);
+          readout = `${d.toFixed(2)} mm  (ΔX ${dx.toFixed(2)} · ΔY ${dy.toFixed(2)} · ΔZ ${dz.toFixed(2)})`;
+        } else if (it.type === 'diameter' && isMeshMeasurable(it.mesh)) {
+          const s = Math.cbrt(Math.abs(it.mesh.matrixWorld.determinant())) || 1;
+          readout = `⌀ ${(it.localCircle.diameter * s).toFixed(2)} mm  (R ${(it.localCircle.radius * s).toFixed(2)} mm)`;
+        } else if (it.type === 'wallgap' && isMeshMeasurable(it.meshA) && isMeshMeasurable(it.meshB)) {
+          const aW = it.localA.clone().applyMatrix4(it.meshA.matrixWorld);
+          const bW = it.localB.clone().applyMatrix4(it.meshB.matrixWorld);
+          readout = `${it.probeKind}: ${aW.distanceTo(bW).toFixed(2)} mm`;
+        }
+      } else if (measureEnabled) {
+        if (measureTool === 'distance') {
+          readout = measurePending ? 'Click 2nd point across any part (Esc to cancel)' : 'Click two points (tracks moving parts)';
+        } else if (measureTool === 'diameter') {
+          readout = 'Hover & click any bore, pin, or arch edge';
+        } else {
+          readout = 'Click surface for Clearance / Gap / Wall (X-Ray sees inside)';
+        }
+      }
+
+      try {
+        window.parent?.postMessage({
+          type: 'AGY_WK_MEASURE_STATUS',
+          count: measureItems.length,
+          readout,
+        }, '*');
+      } catch {}
+    }
+
+    function drawMeasSegment(ctx, pa, pb, color = '#0ea5e9', dashed = false) {
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = dashed ? 1.4 : 2.2;
+      if (dashed) ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(pa.x, pa.y);
+      ctx.lineTo(pb.x, pb.y);
+      ctx.stroke();
+
+      if (!dashed) {
+        const dx = pb.x - pa.x, dy = pb.y - pa.y;
+        const len = Math.hypot(dx, dy);
+        if (len > 8) {
+          const nx = (-dy / len) * 5.5, ny = (dx / len) * 5.5;
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.moveTo(pa.x - nx, pa.y - ny); ctx.lineTo(pa.x + nx, pa.y + ny);
+          ctx.moveTo(pb.x - nx, pb.y - ny); ctx.lineTo(pb.x + nx, pb.y + ny);
+          ctx.stroke();
+        }
+        for (const p of [pa, pb]) {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 3.6, 0, Math.PI * 2);
+          ctx.fillStyle = color;
+          ctx.fill();
+          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = '#ffffff';
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    function drawMeasOrtho(ctx, aW, bW) {
+      const c1 = new THREE.Vector3(bW.x, aW.y, aW.z);
+      const c2 = new THREE.Vector3(bW.x, aW.y, bW.z);
+      const p0 = projectWorldPt(aW), p1 = projectWorldPt(c1), p2 = projectWorldPt(c2), p3 = projectWorldPt(bW);
+      if (!p0 || !p1 || !p2 || !p3) return;
+      if (aW.distanceTo(c1) > 0.2) drawMeasSegment(ctx, p0, p1, 'rgba(239,68,68,0.72)', true);
+      if (c1.distanceTo(c2) > 0.2) drawMeasSegment(ctx, p1, p2, 'rgba(34,197,94,0.72)', true);
+      if (c2.distanceTo(bW) > 0.2) drawMeasSegment(ctx, p2, p3, 'rgba(56,189,248,0.72)', true);
+    }
+
+    function drawMeasCircle(ctx, mesh, localCircle, color = '#0ea5e9', dashed = false) {
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      if (dashed) ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      let started = false;
+      for (const lp of localCircle.localRing) {
+        const p = projectWorldPt(lp.clone().applyMatrix4(mesh.matrixWorld));
+        if (!p) continue;
+        if (!started) { ctx.moveTo(p.x, p.y); started = true; }
+        else ctx.lineTo(p.x, p.y);
+      }
+      ctx.stroke();
+
+      const pc = projectWorldPt(localCircle.localCenter.clone().applyMatrix4(mesh.matrixWorld));
+      if (pc) {
+        ctx.setLineDash([]);
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(pc.x - 5, pc.y); ctx.lineTo(pc.x + 5, pc.y);
+        ctx.moveTo(pc.x, pc.y - 5); ctx.lineTo(pc.x, pc.y + 5);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    function redrawMeasurements() {
+      measureCtx.setTransform(1, 0, 0, 1, 0, 0);
+      measureCtx.clearRect(0, 0, measureCanvas.width, measureCanvas.height);
+      measureCtx.scale(badgeDpr, badgeDpr);
+      measurePillBoxes = [];
+
+      measureItems.forEach((it, idx) => {
+        const isSel = idx === measureSelectedIdx;
+        const accent = isSel ? '#f59e0b' : '#0ea5e9';
+
+        if (it.type === 'distance') {
+          if (!isMeshMeasurable(it.meshA) || !isMeshMeasurable(it.meshB)) return;
+          const aW = it.localA.clone().applyMatrix4(it.meshA.matrixWorld);
+          const bW = it.localB.clone().applyMatrix4(it.meshB.matrixWorld);
+          if (isSel) drawMeasOrtho(measureCtx, aW, bW);
+          const pa = projectWorldPt(aW), pb = projectWorldPt(bW);
+          if (!pa || !pb) return;
+          drawMeasSegment(measureCtx, pa, pb, accent, false);
+          const d = aW.distanceTo(bW);
+          const box = drawMeasurePill(
+            measureCtx,
+            (pa.x + pb.x) * 0.5,
+            (pa.y + pb.y) * 0.5 - 12,
+            `${d.toFixed(2)} mm${isSel ? ' ×' : ''}`,
+            { border: accent, selected: isSel },
+          );
+          measurePillBoxes.push({ idx, ...box });
+        } else if (it.type === 'diameter') {
+          if (!isMeshMeasurable(it.mesh)) return;
+          drawMeasCircle(measureCtx, it.mesh, it.localCircle, accent, false);
+          const p0 = projectWorldPt(it.localCircle.localRing[0].clone().applyMatrix4(it.mesh.matrixWorld));
+          const pOpp = projectWorldPt(it.localCircle.localRing[24].clone().applyMatrix4(it.mesh.matrixWorld));
+          if (p0 && pOpp) drawMeasSegment(measureCtx, p0, pOpp, accent, true);
+          const pc = projectWorldPt(it.localCircle.localCenter.clone().applyMatrix4(it.mesh.matrixWorld));
+          if (pc) {
+            const s = Math.cbrt(Math.abs(it.mesh.matrixWorld.determinant())) || 1;
+            const box = drawMeasurePill(
+              measureCtx,
+              pc.x,
+              pc.y - 18,
+              `⌀ ${(it.localCircle.diameter * s).toFixed(2)} mm${isSel ? ' ×' : ''}`,
+              { border: accent, selected: isSel },
+            );
+            measurePillBoxes.push({ idx, ...box });
+          }
+        } else if (it.type === 'wallgap') {
+          if (!isMeshMeasurable(it.meshA) || !isMeshMeasurable(it.meshB)) return;
+          const aW = it.localA.clone().applyMatrix4(it.meshA.matrixWorld);
+          const bW = it.localB.clone().applyMatrix4(it.meshB.matrixWorld);
+          const pa = projectWorldPt(aW), pb = projectWorldPt(bW);
+          if (!pa || !pb) return;
+          const col = it.probeKind === 'Wall' ? '#a855f7' : '#22c55e';
+          drawMeasSegment(measureCtx, pa, pb, isSel ? '#f59e0b' : col, false);
+          const d = aW.distanceTo(bW);
+          const box = drawMeasurePill(
+            measureCtx,
+            (pa.x + pb.x) * 0.5,
+            (pa.y + pb.y) * 0.5 - 12,
+            `${it.probeKind} ${d.toFixed(2)} mm${isSel ? ' ×' : ''}`,
+            { border: isSel ? '#f59e0b' : col, selected: isSel },
+          );
+          measurePillBoxes.push({ idx, ...box });
+        }
+      });
+
+      if (measurePending && isMeshMeasurable(measurePending.mesh)) {
+        const aW = measurePending.localPoint.clone().applyMatrix4(measurePending.mesh.matrixWorld);
+        const pStart = projectWorldPt(aW);
+        if (pStart && measureHover?.worldPoint) {
+          drawMeasOrtho(measureCtx, aW, measureHover.worldPoint);
+          const pEnd = projectWorldPt(measureHover.worldPoint);
+          if (pEnd) {
+            drawMeasSegment(measureCtx, pStart, pEnd, '#10b981', true);
+            const d = aW.distanceTo(measureHover.worldPoint);
+            drawMeasurePill(measureCtx, (pStart.x + pEnd.x) * 0.5, (pStart.y + pEnd.y) * 0.5 - 14, `${d.toFixed(2)} mm`, {
+              border: '#10b981',
+            });
+          }
+        } else if (pStart) {
+          measureCtx.save();
+          measureCtx.beginPath();
+          measureCtx.arc(pStart.x, pStart.y, 5, 0, Math.PI * 2);
+          measureCtx.fillStyle = '#10b981';
+          measureCtx.fill();
+          measureCtx.restore();
+        }
+      }
+
+      if (measureHover) {
+        const h = measureHover;
+        if (h.kind === 'circle') {
+          drawMeasCircle(measureCtx, h.mesh, h.localCircle, '#10b981', true);
+          const pc = projectWorldPt(h.worldPoint);
+          if (pc) {
+            drawMeasurePill(measureCtx, pc.x, pc.y - 18, `⌀ ${h.diameter.toFixed(2)} mm`, { border: '#10b981' });
+          }
+        } else if (h.kind === 'wallgap') {
+          const pa = projectWorldPt(h.startWorld), pb = projectWorldPt(h.endWorld);
+          if (pa && pb) {
+            const col = h.probeKind === 'Wall' ? '#a855f7' : '#22c55e';
+            drawMeasSegment(measureCtx, pa, pb, col, true);
+            drawMeasurePill(measureCtx, (pa.x + pb.x) * 0.5, (pa.y + pb.y) * 0.5 - 14, `${h.probeKind} ${h.dist.toFixed(2)} mm`, {
+              border: col,
+            });
+          }
+        } else if (h.worldPoint) {
+          if (h.localCircle && h.mesh) drawMeasCircle(measureCtx, h.mesh, h.localCircle, 'rgba(14,165,233,0.55)', true);
+          const p = projectWorldPt(h.worldPoint);
+          if (p) {
+            measureCtx.save();
+            measureCtx.strokeStyle = '#10b981';
+            measureCtx.lineWidth = 2;
+            if (h.kind === 'vertex') {
+              measureCtx.strokeRect(p.x - 5, p.y - 5, 10, 10);
+            } else if (h.kind === 'midpoint') {
+              measureCtx.beginPath();
+              measureCtx.moveTo(p.x, p.y - 6); measureCtx.lineTo(p.x + 6, p.y);
+              measureCtx.lineTo(p.x, p.y + 6); measureCtx.lineTo(p.x - 6, p.y);
+              measureCtx.closePath();
+              measureCtx.stroke();
+            } else if (h.kind === 'center') {
+              measureCtx.beginPath();
+              measureCtx.arc(p.x, p.y, 6, 0, Math.PI * 2);
+              measureCtx.stroke();
+            } else {
+              measureCtx.beginPath();
+              measureCtx.arc(p.x, p.y, 4.5, 0, Math.PI * 2);
+              measureCtx.fillStyle = '#10b981';
+              measureCtx.fill();
+            }
+            measureCtx.restore();
+          }
+        }
       }
     }
 
@@ -958,6 +1780,30 @@
             }, '*');
           }
         }
+      } else if (d.type === 'AGY_WK_MEASURE_CMD') {
+        if (typeof d.enabled === 'boolean') {
+          measureEnabled = d.enabled;
+          stage.classList.toggle('has-measure', measureEnabled);
+          if (!measureEnabled) {
+            measurePending = null;
+            measureHover = null;
+            canvas.style.cursor = '';
+          }
+        }
+        if (d.tool && ['distance', 'diameter', 'wallgap'].includes(d.tool)) {
+          measureTool = d.tool;
+          measurePending = null;
+          measureHover = null;
+        }
+        if (d.clear) {
+          measureItems.length = 0;
+          measurePending = null;
+          measureSelectedIdx = -1;
+        }
+        if (d.cancelPending) {
+          measurePending = null;
+        }
+        emitMeasureStatus();
       }
     });
     notifyParentConfig();
@@ -1022,6 +1868,16 @@
       if (e.key === 'Shift') {
         shiftDown = true;
         syncCursor(false, true);
+      } else if ((e.key === 'm' || e.key === 'M') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        try { window.parent?.postMessage({ type: 'AGY_WK_KEY', key: 'm' }, '*'); } catch {}
+      } else if (e.key === 'Escape') {
+        if (measurePending) {
+          measurePending = null;
+          emitMeasureStatus();
+        } else {
+          try { window.parent?.postMessage({ type: 'AGY_WK_KEY', key: 'Escape' }, '*'); } catch {}
+        }
       } else if (e.key === 'ArrowDown' || e.key === 'PageDown') {
         e.preventDefault();
         jumpToStep(Math.round(state.targetT) + 1);
@@ -1042,6 +1898,7 @@
     });
 
     canvas.addEventListener('dblclick', (e) => {
+      if (measureEnabled || e.altKey) return;
       const pt = localPoint(e);
       if (hitTestBadge(pt.x, pt.y)) return;
       const sample = pickSurface(pt.x, pt.y);
@@ -1053,10 +1910,28 @@
     let dragging = false;
     let panMode = false;
     let prev = { x: 0, y: 0 };
+    let downStart = { x: 0, y: 0 };
+    let measureDown = null;
 
     canvas.addEventListener('pointerdown', (e) => {
       if (e.button === 0) {
         const pt = localPoint(e);
+
+        if (measureItems.length > 0 && !e.shiftKey) {
+          const mPillIdx = hitTestMeasurePill(pt.x, pt.y);
+          if (mPillIdx >= 0) {
+            e.preventDefault();
+            if (measureSelectedIdx === mPillIdx) {
+              measureItems.splice(mPillIdx, 1);
+              measureSelectedIdx = -1;
+            } else {
+              measureSelectedIdx = mPillIdx;
+            }
+            emitMeasureStatus();
+            return;
+          }
+        }
+
         const badgeUid = hitTestBadge(pt.x, pt.y);
         if (badgeUid) {
           e.preventDefault();
@@ -1080,12 +1955,16 @@
           syncCursor(false, true);
           return;
         }
+
+        if (measureEnabled || e.altKey) {
+          measureDown = { x: pt.x, y: pt.y, alt: e.altKey };
+        }
       }
 
       dragging = true;
-      state.userOrbit = true;
       panMode = e.button === 2 || e.ctrlKey || e.metaKey;
       prev = { x: e.clientX, y: e.clientY };
+      downStart = { x: e.clientX, y: e.clientY };
       try { canvas.setPointerCapture(e.pointerId); } catch {}
     });
 
@@ -1107,9 +1986,31 @@
       }
 
       if (!dragging) {
+        if (measureItems.length > 0 && hitTestMeasurePill(pt.x, pt.y) >= 0) {
+          canvas.style.cursor = 'pointer';
+          return;
+        }
         const overBadge = Boolean(hitTestBadge(pt.x, pt.y));
-        syncCursor(overBadge, e.shiftKey);
+        if (overBadge) {
+          syncCursor(true, e.shiftKey, e.altKey);
+          return;
+        }
+        if (measureEnabled || e.altKey) {
+          measureHover = findMeasureHover(pt.x, pt.y, e.altKey && !measureEnabled, e.altKey && measureEnabled);
+          canvas.style.cursor = measureHover ? 'crosshair' : '';
+          emitMeasureStatus();
+          return;
+        }
+        if (measureHover) {
+          measureHover = null;
+          emitMeasureStatus();
+        }
+        syncCursor(false, e.shiftKey, e.altKey);
         return;
+      }
+
+      if (Math.hypot(e.clientX - downStart.x, e.clientY - downStart.y) > 3) {
+        state.userOrbit = true;
       }
 
       const dx = e.clientX - prev.x;
@@ -1154,6 +2055,58 @@
         dragging = false;
         try { canvas.releasePointerCapture(e.pointerId); } catch {}
       }
+
+      if (measureDown && e.type === 'pointerup' && e.button === 0) {
+        const pt = localPoint(e);
+        const moved = Math.hypot(pt.x - measureDown.x, pt.y - measureDown.y);
+        const wasAltQuick = measureDown.alt && !measureEnabled;
+        const preferWall = measureDown.alt && measureEnabled;
+        measureDown = null;
+        if (moved <= 4.5) {
+          const hit = findMeasureHover(pt.x, pt.y, wasAltQuick, preferWall);
+          if (hit) {
+            const effTool = wasAltQuick ? 'distance' : measureTool;
+            if (effTool === 'diameter' && hit.kind === 'circle') {
+              measureItems.push({
+                type: 'diameter',
+                mesh: hit.mesh,
+                localCircle: hit.localCircle,
+              });
+              measureSelectedIdx = measureItems.length - 1;
+            } else if (effTool === 'wallgap' && hit.kind === 'wallgap') {
+              measureItems.push({
+                type: 'wallgap',
+                probeKind: hit.probeKind,
+                meshA: hit.meshA,
+                localA: hit.localA,
+                meshB: hit.meshB,
+                localB: hit.localB,
+              });
+              measureSelectedIdx = measureItems.length - 1;
+            } else if (hit.worldPoint && hit.mesh && hit.localPoint) {
+              if (!measurePending) {
+                measurePending = hit;
+              } else {
+                const aW = measurePending.localPoint.clone().applyMatrix4(measurePending.mesh.matrixWorld);
+                if (aW.distanceTo(hit.worldPoint) > 0.02) {
+                  measureItems.push({
+                    type: 'distance',
+                    meshA: measurePending.mesh,
+                    localA: measurePending.localPoint.clone(),
+                    meshB: hit.mesh,
+                    localB: hit.localPoint.clone(),
+                  });
+                  measureSelectedIdx = measureItems.length - 1;
+                }
+                measurePending = null;
+              }
+            }
+            emitMeasureStatus();
+          }
+        }
+      } else {
+        measureDown = null;
+      }
     };
     canvas.addEventListener('pointerup', finishPointer);
     canvas.addEventListener('pointercancel', finishPointer);
@@ -1182,6 +2135,8 @@
       badgeDpr = Math.min(window.devicePixelRatio || 1, 2);
       badgeCanvas.width = Math.round(w * badgeDpr);
       badgeCanvas.height = Math.round(h * badgeDpr);
+      measureCanvas.width = Math.round(w * badgeDpr);
+      measureCanvas.height = Math.round(h * badgeDpr);
     }
     new ResizeObserver(resize).observe(stage);
     resize();
@@ -1260,6 +2215,7 @@
 
       renderer.render(scene, camera);
       redrawBadges();
+      redrawMeasurements();
     }
 
     requestAnimationFrame(animate);

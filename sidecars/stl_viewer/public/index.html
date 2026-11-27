@@ -13,6 +13,7 @@
     <div id="objects-pane" class="pane-layer">
       <div id="viewport" class="viewport"></div>
       <canvas id="annotate-canvas" class="annotate-canvas"></canvas>
+      <canvas id="measure-canvas" class="measure-canvas"></canvas>
 
       <!-- Right Vertical Scrollable Parts List (unified with Walkthrough tab) -->
       <aside id="objects-parts-panel" class="parts-panel hidden" aria-label="Printable parts">
@@ -35,6 +36,7 @@
         <div class="hint-row"><kbd>Scroll</kbd><span>Zoom in / out</span></div>
         <div class="hint-row"><kbd>Double-click</kbd><span>Pin on surface</span></div>
         <div class="hint-row"><kbd>Shift + Drag</kbd><span>Draw 3D ink</span></div>
+        <div class="hint-row"><kbd>M / Alt + Click</kbd><span>Measure size</span></div>
       </div>
     </div>
 
@@ -79,8 +81,15 @@
         </button>
       </nav>
 
-      <!-- Top-Right Icon-Only Config Menu (Shared by Objects & Walkthrough tabs) -->
+      <!-- Top-Right Measure & Config Actions (Shared by Objects & Walkthrough tabs) -->
       <div id="hud-actions" class="hud-actions hidden">
+        <button id="btn-measure" class="ag-icon-btn" type="button" aria-pressed="false" aria-label="Measure 3D dimensions" title="Measure (M)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.4 2.4 0 0 1 0-3.4l2.6-2.6a2.4 2.4 0 0 1 3.4 0Z"/>
+            <path d="m14.5 12.5 2-2"/><path d="m11.5 9.5 2-2"/><path d="m8.5 6.5 2-2"/><path d="m17.5 15.5 2-2"/>
+          </svg>
+        </button>
+
         <div class="menu-anchor">
           <button id="btn-config-menu" class="ag-icon-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Viewer settings" title="Settings">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -158,30 +167,47 @@
       </div>
     </header>
 
-    <!-- Shared Floating 3D Spatial Comments Dock (Objects & Walkthrough tabs) -->
-    <section id="comments-drawer" class="comments-dock hidden" aria-label="3D spatial annotations">
-      <div class="dock-header">
-        <div class="dock-title-group">
-          <span id="dock-count" class="dock-title">3D Annotations</span>
-          <div class="color-group" role="group" aria-label="Ink color">
-            <button type="button" class="color-swatch active" data-draw-color="#ef4444" style="--swatch:#ef4444" title="Red ink"></button>
-            <button type="button" class="color-swatch" data-draw-color="#f59e0b" style="--swatch:#f59e0b" title="Amber ink"></button>
-            <button type="button" class="color-swatch" data-draw-color="#22d3ee" style="--swatch:#22d3ee" title="Cyan ink"></button>
+    <!-- Shared Bottom Stack: CAD Measure Bar + 3D Spatial Comments Dock -->
+    <div id="bottom-dock-stack" class="bottom-dock-stack">
+      <section id="measure-bar" class="measure-bar hidden" aria-label="3D measurement tools">
+        <div class="measure-bar-top">
+          <div class="seg-group measure-tool-group" role="group" aria-label="Measurement mode">
+            <button type="button" class="seg-btn active" data-measure-tool="distance" title="Point-to-point caliper with corner, hole-center & midpoint snap">Ruler</button>
+            <button type="button" class="seg-btn" data-measure-tool="diameter" title="Auto-fit circular bore, shaft, arch, or teardrop diameter">⌀ Circle</button>
+            <button type="button" class="seg-btn" data-measure-tool="wallgap" title="Measure Wall thickness, slot Gap, or assembly Clearance (hold Alt for Wall)">Wall / Gap</button>
+          </div>
+          <div class="measure-bar-actions">
+            <button type="button" id="btn-measure-clear" class="capsule-action muted" disabled title="Clear measurements in active view">Clear</button>
+            <button type="button" id="btn-measure-close" class="comment-del" title="Close Measure mode (Esc)" aria-label="Close Measure mode">×</button>
           </div>
         </div>
-        <div class="dock-actions">
-          <button type="button" id="btn-undo" class="capsule-action" title="Undo last annotation">Undo</button>
-          <button type="button" id="btn-clear-marks" class="capsule-action muted" title="Clear all annotations">Clear</button>
+        <div id="measure-readout" class="measure-readout">Click two points to measure</div>
+      </section>
+
+      <section id="comments-drawer" class="comments-dock hidden" aria-label="3D spatial annotations">
+        <div class="dock-header">
+          <div class="dock-title-group">
+            <span id="dock-count" class="dock-title">3D Annotations</span>
+            <div class="color-group" role="group" aria-label="Ink color">
+              <button type="button" class="color-swatch active" data-draw-color="#ef4444" style="--swatch:#ef4444" title="Red ink"></button>
+              <button type="button" class="color-swatch" data-draw-color="#f59e0b" style="--swatch:#f59e0b" title="Amber ink"></button>
+              <button type="button" class="color-swatch" data-draw-color="#22d3ee" style="--swatch:#22d3ee" title="Cyan ink"></button>
+            </div>
+          </div>
+          <div class="dock-actions">
+            <button type="button" id="btn-undo" class="capsule-action" title="Undo last annotation">Undo</button>
+            <button type="button" id="btn-clear-marks" class="capsule-action muted" title="Clear all annotations">Clear</button>
+          </div>
         </div>
-      </div>
 
-      <div id="comments-list" class="comments-list"></div>
+        <div id="comments-list" class="comments-list"></div>
 
-      <div class="comments-footer">
-        <input id="general-note" class="general-note" type="text" placeholder="Overall instructions (optional)…">
-        <button id="btn-submit-comments" class="submit-btn" type="button">Send to Agent</button>
-      </div>
-    </section>
+        <div class="comments-footer">
+          <input id="general-note" class="general-note" type="text" placeholder="Overall instructions (optional)…">
+          <button id="btn-submit-comments" class="submit-btn" type="button">Send to Agent</button>
+        </div>
+      </section>
+    </div>
 
     <!-- Initial empty state -->
     <div id="empty-state" class="empty-state">
