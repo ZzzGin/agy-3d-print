@@ -35,15 +35,22 @@ project folder (`<project-root>/3d-output/`):
 Before writing any CAD code, read [references/fdm_dfam_rules.md](references/fdm_dfam_rules.md)
 and plan each part against these core FDM invariants:
 
-1. **Strength & Layer Orientation (`Z 向禁受拉`)**: Keep tensile, clamping, and
-   cantilever snap-fit bending loads in the **XY plane** (along continuous
-   filament paths). Never print thin pins/shafts (`H/D > 2.5`) vertically—lay
-   them flat on `Z = 0` with a **flat D-cut bottom**.
-2. **Anti-Warping & First Layer (`防翘边与消除大象脚`)**: Round outer `Z = 0`
-   footprint corners (`R >= 3–8 mm`) to prevent thermal corner lifting; use a
-   `0.4–0.6 mm × 45°` **bottom chamfer** (never a bottom fillet on `Z = 0`!) to
-   prevent curling and elephant's foot jamming; prefer `1.6–3.2 mm` walls + ribs
-   over thick solid slabs.
+1. **Strength & Layer Orientation (`Z 向禁受拉 & 拉伸截面贴床`)**: Keep tensile,
+   clamping, and cantilever snap-fit bending loads in the **XY plane** (along
+   continuous filament paths). For extruded U-blocks, brackets, or carriages
+   with cross-bores/arches, **place the cross-section end face flat on `Z = 0`**
+   so bores print vertically (`0°` overhang, true circles, continuous XY hoop
+   loops). Never print thin pins/shafts (`H/D > 2.5`) vertically—lay them flat
+   on `Z = 0` with a **flat D-cut bottom**.
+2. **Anti-Warping & First Layer (`防翘边、大底面切分断丝与消除大象脚`)**:
+   - Round outer `Z = 0` footprint corners (`R >= 3–8 mm`);
+   - When strength and underside aesthetics permit, **subdivide large `Z = 0`
+     bottom surfaces (`span > 80 mm`)** using `1.0–1.6 mm` deep `45°`
+     stress-relief grooves or segmented contact pads (`35–50 mm` islands) to
+     break up long continuous shrinking filament strands;
+   - Use a `0.4–0.6 mm × 45°` **bottom chamfer** (never a bottom fillet on
+     `Z = 0`!) to prevent curling and elephant's foot jamming; prefer
+     `1.6–3.2 mm` walls + ribs over thick solid slabs.
 3. **Zero-Support Geometry (`免支撑与水滴侧孔`)**: Keep overhangs `<= 45°–50°`
    from vertical; crown horizontal side bores (`Ø > 4 mm`) with a **`45°`
    teardrop / gothic arch** so tops never droop; keep flat straight bridges

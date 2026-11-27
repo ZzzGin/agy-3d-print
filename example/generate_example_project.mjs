@@ -5,8 +5,10 @@
  *   - `01_desk_clamp_frame.stl`: Oriented lying flat on its rear spine (`Z = 0`) so the
  *     20 mm desk throat prints with 0° overhang (zero supports!), paired with 45°
  *     teardrop cable & locking bores along +Z_print and 0.5 mm elephant-foot relief.
- *   - `02_sliding_keeper_jaw.stl`: Open-bottom 45° gothic cable saddle + coaxial 45°
- *     teardrop T-pin bore (zero overhangs > 45°).
+ *   - `02_sliding_keeper_jaw.stl`: Oriented flat on its cross-section end face
+ *     (`Z = 0..21.2 mm`) so both the R 4.1 mm cable U-arch and Ø 6.2 mm T-pin bore
+ *     grow vertically with 0° overhang, true XY circularity, and continuous XY
+ *     perimeter loops around the arch and locking bore.
  *   - `03_locking_t_pin.stl`: Oriented horizontally flat on `Z = 0` with a D-cut flat
  *     chord bottom (`<= 43°` side overhang, continuous XY filament strands along the
  *     full 40 mm shaft so it cannot shear along Z layer lines).
@@ -149,7 +151,19 @@ function createMeshBuilder() {
     return tris.length;
   }
 
-  return { addBox, addPerforatedBlockX, addSymmetricProfileSolidX, saveStl };
+  /** Cyclic axis permutation `(x, y, z) -> (y, z, x)` (det = +1) to extrude along +Z instead of +X */
+  function permuteXExtrusionToZ() {
+    for (let i = 0; i < tris.length; i++) {
+      const [a, b, c] = tris[i];
+      tris[i] = [
+        [a[1], a[2], a[0]],
+        [b[1], b[2], b[0]],
+        [c[1], c[2], c[0]],
+      ];
+    }
+  }
+
+  return { addBox, addPerforatedBlockX, addSymmetricProfileSolidX, permuteXExtrusionToZ, saveStl };
 }
 
 /**
@@ -206,23 +220,28 @@ function buildTeardropHalfChain(zc, radius, arcSegments = 14) {
 
 // ---------------------------------------------------------------------------
 // 2. Sliding Keeper Jaw (`02_sliding_keeper_jaw.stl`)
-//    Optimal Print Orientation: Upright on its twin feet (`Z_stl = 0`)
-//    - Open-bottom 45° gothic arch (`R = 4.1 mm` up to `Z = 10.80 mm`) straddles cable
-//    - Coaxial 45° teardrop T-pin bore at `Z = 15.8 mm` (`Y_assembled = 32 + 15.8 = 47.8 mm`)
+//    Optimal Print Orientation: Cross-section end face flat on `Z_stl = 0` (`Z = 0..21.2`)!
+//    - Both the R 4.1 mm cable U-arch and Ø 6.2 mm T-pin bore print vertically (0° overhang!)
+//      as true concentric circles with continuous XY hoop perimeters resisting pullout.
 // ---------------------------------------------------------------------------
 {
   const m = createMeshBuilder();
   const jawChain = [[4.1, 0.0]];
-  const archSteps = 10;
+  const archSteps = 18;
   for (let i = 0; i <= archSteps; i++) {
-    const theta = (i / archSteps) * (Math.PI / 4); // Circular up to 45°
-    jawChain.push([4.1 * Math.cos(theta), 5.0 + 4.1 * Math.sin(theta)]);
+    const theta = (i / archSteps) * (Math.PI / 2); // Full true circular U-arch (0° vertical wall in Z!)
+    jawChain.push([i === archSteps ? 0 : 4.1 * Math.cos(theta), 5.0 + 4.1 * Math.sin(theta)]);
   }
-  jawChain.push([0, 5.0 + 4.1 * Math.SQRT2]); // 45° gothic apex at Z = 10.80 mm
-  jawChain.push(...buildTeardropHalfChain(15.8, 3.1, 14)); // Coaxial Ø 6.2 mm T-pin teardrop bore
+  const holeSegs = 24;
+  for (let i = 0; i <= holeSegs; i++) {
+    const theta = -Math.PI / 2 + (i / holeSegs) * Math.PI; // Full true circular Ø 6.2 mm bore!
+    const dy = (i === 0 || i === holeSegs) ? 0 : 3.1 * Math.cos(theta);
+    jawChain.push([dy, 15.8 + 3.1 * Math.sin(theta)]);
+  }
   jawChain.push([0, 23.0]);
 
-  m.addPerforatedBlockX(-10.6, 10.6, 0.0, -8.5, 8.5, jawChain);
+  m.addPerforatedBlockX(0.0, 21.2, 0.0, -8.5, 8.5, jawChain);
+  m.permuteXExtrusionToZ(); // Extrusion now rises along +Z (0..21.2), resting flat on Z = 0!
   console.log(`Generated 02_sliding_keeper_jaw.stl (${m.saveStl(join(STL_DIR, '02_sliding_keeper_jaw.stl'))} tris)`);
 }
 
@@ -375,11 +394,13 @@ const projectHtml = `<!DOCTYPE html>
           cable.material.opacity = cableIn * 0.94;
         }
 
+        // Rotate jaw from its cross-section print pose (Z_stl = 0..21.2) into upright sliding pose
+        jaw.rotation.set(Math.PI / 2, 0, -Math.PI / 2);
         const jawEnter = Math.max(ovJawHold, smooth01((t - 1.48) / 0.48));
         const jawRelease = smooth01((t - 3.52) / 0.45);
         const jawVisible = Math.max(ovJawHold, smooth01((t - 1.42) / 0.15));
         jaw.visible = jawVisible > 0.02;
-        jaw.position.set(0, 32 + (1 - jawEnter) * 32 + jawRelease * 32, 12.0);
+        jaw.position.set(-10.6, 32 + (1 - jawEnter) * 32 + jawRelease * 32, 12.0);
         jaw.material.opacity = jawVisible * (state.xray ? 0.5 : 1.0);
 
         // D-shaft T-pin is already exported along X; shaft center is at Z_stl = 1.85 -> Y_local = 1.85

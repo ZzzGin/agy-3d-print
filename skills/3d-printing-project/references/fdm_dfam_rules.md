@@ -25,6 +25,20 @@ fails brittlely by delamination.
     or side load. Lay pins **horizontally on `Z = 0`** with a **flat D-cut chord
     on the bottom** (`15%–22%` of diameter shaved flat) and `45°` top/end
     chamfers.
+- **Extruded Cross-Section on `Z = 0` Rule (`等截面柱体/U型件端面贴床法则`)**:
+  - Whenever a part is a uniform (or stepped) prism extruded along one axis and
+    contains bores, U-channels, slots, or C/U-arms perpendicular to that axis
+    (e.g., a sliding keeper block, clevis bracket, or rail carriage), **place the
+    cross-section end face flat on `Z = 0`** so the extrusion grows straight up
+    along `+Z`:
+    1. Every through-bore and U-arch becomes a **0° vertical channel** with true
+       circular XY concentricity (no teardrop compromise required);
+    2. Continuous unbroken XY perimeter loops wrap around both legs and every
+       bore for maximum tensile and hoop strength (zero Z-layer splitting between
+       closely spaced holes);
+    3. The entire cross-section forms a single connected footprint from Layer 1
+       instead of separate wobbling legs (add a `0.4 mm` bottom chamfer on `Z = 0`
+       if that end face slides inside a mating guide).
 - **Decouple Print Orientation from Assembly Orientation**:
   - Export each `.stl` in `3d-output/stl/` rotated and translated so its optimal
     printing face rests flat on **`Z = 0`**.
@@ -42,24 +56,47 @@ peeling torque at perimeter corners on `Z = 0`.
    - Sharp `90°` vertical corners on the `Z = 0` footprint concentrate shrinkage
      stress from two meeting walls into a single point and peel off the bed.
    - Round outer vertical corners touching `Z = 0` with **`R >= 3–8 mm`**.
-2. **Avoid Thick Solid Slabs & Unbroken Long Footprints (`防厚底收缩变形`)**:
-   - Prefer `2.4–4.0 mm` walls/shells with stiffening ribs (`加强筋`) over solid
-     `8–15 mm` slabs.
-   - On long parts (`L > 100 mm`), add `1–2 mm` **stress-relief notches /
-     scallops** along non-critical sections of the base or step the underside so
-     longitudinal shrinkage cannot bow the entire part.
-3. **Elephant's Foot Relief Chamfer (`消除首层大象脚`)**:
+2. **Segment Large `Z = 0` Bottom Surfaces to Break Long Continuous Filaments (`大底面切分断丝防翘边`)**:
+   - **Root cause**: Warping is driven by cumulative thermal contraction
+     ($\Delta L = \alpha \cdot \Delta T \cdot L$) along long, unbroken bottom
+     perimeters and solid bottom infill lines. Even with rounded corners, a
+     single continuous `90–150 mm` flat bottom sheet pulls upward like a
+     bimetallic strip as it cools.
+   - **Solution (whenever strength, sealing, and appearance allow)**: Subdivide
+     large `Z = 0` undersides (`span > 80 mm`) so continuous bottom extrusions
+     are broken into smaller **`35–50 mm` islands/pads**:
+     - **45° Stress-Relief Grooves / Waffle Grid (`底面应力释放槽 / 华夫格切分`)**:
+       Cut `1.6–3.0 mm` wide × **`1.0–1.6 mm` deep** channels (`>= 5–8` layers,
+       deep enough to sever all solid bottom shell layers!) with **`45°` sloped
+       roofs** (or `<= 2.0 mm` narrow flat bridge tops) every `35–50 mm` across
+       the underside, while preserving full continuous structural thickness
+       (`>= 2.0 mm`) above the grooves.
+     - **Recessed Center + Segmented Contact Pads (`底面内凹 + 分段脚垫`)**: On
+       trays, stands, and enclosures, recess non-load-bearing central underside
+       regions upward by `0.8–1.2 mm` (supported by internal ribs or `45°`
+       ramps) so only segmented corner/edge pads touch `Z = 0`.
+     - **Perimeter Expansion Notches (`长边底部膨胀切口`)**: On long straight
+       rails (`L > 85 mm`), place small `1.5 mm × 1.2 mm` `45°` relief notches
+       every `35–45 mm` along non-cosmetic bottom edges to interrupt the
+       continuous tension perimeter.
+   - **When NOT to segment `Z = 0`**: Keep `Z = 0` continuous when printing a
+     cosmetic front/top face upside-down on textured PEI, when the base must be
+     water/air-tight at `Z = 0`, or when `Z = 0` is a precision sliding datum.
+3. **Avoid Thick Solid Slabs (`防厚实心底板收缩`)**:
+   - Prefer `2.4–4.0 mm` shells paired with stiffening ribs (`加强筋`) over solid
+     `8–15 mm` blocks, which store massive internal thermal shrinkage torque.
+4. **Elephant's Foot Relief Chamfer (`消除首层大象脚`)**:
    - First-layer squish flares `Z = 0..0.4 mm` outward by `0.15–0.25 mm`,
      jamming tight slots, bores, and mating edges that touch the bed.
    - Add a **`0.4–0.6 mm × 45°` chamfer** on outer `Z = 0` edges and on any
      mating bore/slot entrance at `Z = 0`.
-4. **NEVER Put Bottom Fillets on `Z = 0` (`底边严禁倒圆角防卷边`)**:
+5. **NEVER Put Bottom Fillets on `Z = 0` (`底边严禁倒圆角防卷边`)**:
    - A fillet tangent to `Z = 0` starts at a `0°` horizontal overhang (`80°+`
      from vertical on the first layers), causing severe upward curling (`卷边`),
      rough scarring, and nozzle collisions.
    - Always use a **`45°` chamfer** on `Z = 0` (optionally transitioning into a
      fillet above the `45°` zone: *Chamfer-then-Fillet*).
-5. **Tip-Over & Bed-Contact Stability (`防撞倒稳定比`)**:
+6. **Tip-Over & Bed-Contact Stability (`防撞倒稳定比`)**:
    - Keep `part_height_Z / min(bed_span_X, bed_span_Y) <= 3.0` and ensure true
      `Z = 0` flat contact area is substantial (never rest a part on a line or
      point).

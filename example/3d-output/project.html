@@ -114,11 +114,13 @@
           cable.material.opacity = cableIn * 0.94;
         }
 
+        // Rotate jaw from its cross-section print pose (Z_stl = 0..21.2) into upright sliding pose
+        jaw.rotation.set(Math.PI / 2, 0, -Math.PI / 2);
         const jawEnter = Math.max(ovJawHold, smooth01((t - 1.48) / 0.48));
         const jawRelease = smooth01((t - 3.52) / 0.45);
         const jawVisible = Math.max(ovJawHold, smooth01((t - 1.42) / 0.15));
         jaw.visible = jawVisible > 0.02;
-        jaw.position.set(0, 32 + (1 - jawEnter) * 32 + jawRelease * 32, 12.0);
+        jaw.position.set(-10.6, 32 + (1 - jawEnter) * 32 + jawRelease * 32, 12.0);
         jaw.material.opacity = jawVisible * (state.xray ? 0.5 : 1.0);
 
         // D-shaft T-pin is already exported along X; shaft center is at Z_stl = 1.85 -> Y_local = 1.85

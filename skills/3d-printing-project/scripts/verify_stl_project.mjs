@@ -419,7 +419,9 @@ function verifySingleStlPart(filePath, { plateSize = 256 } = {}) {
   let bedContactArea = 0;
   let bedMinX = Infinity, bedMinY = Infinity, bedMaxX = -Infinity, bedMaxY = -Infinity;
   const bedVerts = [];
-  for (const f of faces) {
+  const bedFaceIndices = [];
+  for (let fIdx = 0; fIdx < faces.length; fIdx++) {
+    const f = faces[fIdx];
     if (
       f.n[2] < -0.95 &&
       f.a[2] <= minZ + 0.05 &&
@@ -427,6 +429,7 @@ function verifySingleStlPart(filePath, { plateSize = 256 } = {}) {
       f.c[2] <= minZ + 0.05
     ) {
       bedContactArea += f.area;
+      bedFaceIndices.push(fIdx);
       for (const p of [f.a, f.b, f.c]) {
         if (p[0] < bedMinX) bedMinX = p[0]; if (p[0] > bedMaxX) bedMaxX = p[0];
         if (p[1] < bedMinY) bedMinY = p[1]; if (p[1] > bedMaxY) bedMaxY = p[1];
@@ -435,6 +438,7 @@ function verifySingleStlPart(filePath, { plateSize = 256 } = {}) {
     }
   }
 
+  let maxContinuousBedPatchSpan = 0;
   if (bedContactArea < 2.0) {
     errors.push(`INSUFFICIENT_BED_ADHESION: Flat Z=0 bed contact area is only ${bedContactArea.toFixed(2)} mm^2 (line/point contact).`);
   } else {
@@ -445,6 +449,48 @@ function verifySingleStlPart(filePath, { plateSize = 256 } = {}) {
     const stabilityRatio = dimZ / minBedSpan;
     if (stabilityRatio > 3.2 && dimZ > 25) {
       warnings.push(`TIP_OVER_STABILITY_RISK: Height (${dimZ.toFixed(1)} mm) / narrowest bed footprint (${minBedSpan.toFixed(1)} mm) = ${stabilityRatio.toFixed(1)} (> 3.2). Lay part flat or widen base.`);
+    }
+
+    // Group Z=0 contact triangles into connected patches to measure unbroken continuous filament span
+    const bedFaceSet = new Set(bedFaceIndices);
+    const visitedBed = new Set();
+    let worstPatchArea = 0;
+    for (const startFi of bedFaceIndices) {
+      if (visitedBed.has(startFi)) continue;
+      const q = [startFi];
+      visitedBed.add(startFi);
+      let pMinX = Infinity, pMinY = Infinity, pMaxX = -Infinity, pMaxY = -Infinity;
+      let pArea = 0;
+      while (q.length) {
+        const fi = q.pop();
+        const f = faces[fi];
+        pArea += f.area;
+        for (const p of [f.a, f.b, f.c]) {
+          if (p[0] < pMinX) pMinX = p[0]; if (p[0] > pMaxX) pMaxX = p[0];
+          if (p[1] < pMinY) pMinY = p[1]; if (p[1] > pMaxY) pMaxY = p[1];
+        }
+        const [va, vb, vc] = f.vi;
+        for (const [p0, p1] of [[va, vb], [vb, vc], [vc, va]]) {
+          const uk = p0 < p1 ? `${p0}:${p1}` : `${p1}:${p0}`;
+          for (const nb of undirectedEdgeTris.get(uk) || []) {
+            if (bedFaceSet.has(nb) && !visitedBed.has(nb)) {
+              visitedBed.add(nb);
+              q.push(nb);
+            }
+          }
+        }
+      }
+      const patchAxisSpan = Math.max(pMaxX - pMinX, pMaxY - pMinY);
+      if (patchAxisSpan > maxContinuousBedPatchSpan) {
+        maxContinuousBedPatchSpan = patchAxisSpan;
+        worstPatchArea = pArea;
+      }
+    }
+
+    if (maxContinuousBedPatchSpan >= 85 && worstPatchArea >= 1600) {
+      warnings.push(
+        `WARPING_LONG_CONTINUOUS_BASE: Unbroken Z=0 contact patch spans ${maxContinuousBedPatchSpan.toFixed(1)} mm (${worstPatchArea.toFixed(0)} mm^2). Long continuous bottom filaments accumulate cooling shrinkage stress — if strength & underside aesthetics permit, subdivide Z=0 with 1.0–1.6 mm deep (45°-roofed) stress-relief grooves every 35–50 mm or recessed pads.`,
+      );
     }
 
     if (maxBedSpan >= 70) {
