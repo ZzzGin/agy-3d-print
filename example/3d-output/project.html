@@ -23,42 +23,42 @@
         {
           phase: 'Overview',
           title: 'Assembled Desk Cable Clamp in Operation',
-          desc: 'Mounted onto a 20 mm desk edge with the cable routed through coaxial pillar bores and locked by the T-pin.',
-          cam: { yaw: 0.68, pitch: 0.42, dist: 150, target: [0, 26, 0] },
+          desc: 'Mounted onto a 20 mm desk edge with the cable routed through coaxial teardrop bores and locked by the D-shaft T-pin.',
+          cam: { yaw: 0.68, pitch: 0.42, dist: 155, target: [0, 26, 14] },
           highlights: [],
         },
         {
           phase: '1 · Mount',
           title: 'Slide C-Clamp Frame onto Desk Edge',
-          desc: 'Push 01_desk_clamp_frame onto the 20 mm desk edge until the rear spine seats flush.',
-          cam: { yaw: 0.92, pitch: 0.25, dist: 160, target: [0, 18, 0] },
+          desc: 'Rotate 01_desk_clamp_frame from its support-free back-spine print pose and push it onto the 20 mm desk edge.',
+          cam: { yaw: 0.92, pitch: 0.25, dist: 165, target: [0, 18, 16] },
           highlights: ['frame'],
         },
         {
           phase: '2 · Capture',
           title: 'Thread Cable & Drop Sliding Keeper Jaw',
-          desc: 'Feed the cable through both Ø 8 mm pillar bores, then drop 02_sliding_keeper_jaw so its arch straddles the cable.',
-          cam: { yaw: 0.52, pitch: 0.48, dist: 145, target: [0, 38, 0] },
+          desc: 'Feed the cable through both Ø 7.6 mm teardrop bores, then drop 02_sliding_keeper_jaw over the cable.',
+          cam: { yaw: 0.52, pitch: 0.48, dist: 150, target: [0, 38, 12] },
           highlights: ['jaw'],
         },
         {
           phase: '3 · Lock',
-          title: 'Insert Quick-Release Locking T-Pin',
-          desc: 'Slide 03_locking_t_pin horizontally through the coaxial Ø 6.4 mm bores in both pillars and the keeper jaw.',
-          cam: { yaw: 0.35, pitch: 0.34, dist: 140, target: [0, 44, 0] },
+          title: 'Insert Horizontal D-Shaft Locking T-Pin',
+          desc: 'Slide 03_locking_t_pin horizontally (+48 mm) through all three coaxial Ø 6.2 mm teardrop bores.',
+          cam: { yaw: 0.35, pitch: 0.34, dist: 145, target: [0, 46, 12] },
           highlights: ['pin'],
         },
         {
           phase: '4 · Release',
-          title: 'Pull T-Pin & Lift Jaw for Cable Swap',
-          desc: 'Withdraw the T-pin (-48 mm) to clear the bores, then lift the keeper jaw (+32 mm) cleanly.',
-          cam: { yaw: -0.58, pitch: 0.44, dist: 160, target: [0, 36, 0] },
+          title: 'Withdraw T-Pin & Lift Jaw for Cable Swap',
+          desc: 'Pull the T-pin clear of the bores first, then lift the keeper jaw upward with zero part collision.',
+          cam: { yaw: -0.58, pitch: 0.44, dist: 165, target: [0, 36, 12] },
           highlights: ['pin', 'jaw'],
         },
       ],
 
       buildReferenceObjects(scene, meshesById, THREE) {
-        const deskGeo = new THREE.BoxGeometry(110, 19.6, 56);
+        const deskGeo = new THREE.BoxGeometry(110, 19.2, 52);
         const deskMat = new THREE.MeshPhysicalMaterial({
           color: 0x94a3b8,
           roughness: 0.6,
@@ -67,7 +67,8 @@
           depthWrite: false,
         });
         const desk = new THREE.Mesh(deskGeo, deskMat);
-        desk.position.set(0, 16, 16);
+        // Throat spans Y = 6..26, Z = 6..32 -> desk sits at Y = 6.4..25.6, Z = 6.4..58.4 (0.4 mm clearance)
+        desk.position.set(0, 16, 32.4);
         scene.add(desk);
         meshesById._desk = desk;
 
@@ -81,7 +82,7 @@
           opacity: 0.94,
         });
         const cable = new THREE.Mesh(cableGeo, cableMat);
-        cable.position.set(0, 36.8, 0);
+        cable.position.set(0, 37.0, 12.0);
         scene.add(cable);
         meshesById._cable = cable;
       },
@@ -93,35 +94,41 @@
         const cable = meshesById._cable;
         if (!frame || !jaw || !pin) return;
 
-        const overviewHold = 1 - smooth01((t - 0.12) / 0.35);
+        // Strictly ordered reverse-disassembly out of Overview (t = 0 -> 0.28) so zero parts ever collide:
+        //   1) pin withdraws (0.02..0.10) -> 2) jaw lifts (0.11..0.18) -> 3) cable exits (0.19..0.26) -> 4) frame retracts (0.28..0.46)
+        const ovPinHold   = 1 - smooth01((t - 0.02) / 0.08);
+        const ovJawHold   = 1 - smooth01((t - 0.11) / 0.07);
+        const ovCableHold = 1 - smooth01((t - 0.19) / 0.07);
 
-        const frameIn = Math.max(overviewHold, smooth01((t - 0.45) / 0.5));
-        frame.position.set(0, 0, (1 - frameIn) * -38);
+        // Rotate frame +90° around X from its back-spine print pose into upright desk-clamping pose
+        frame.rotation.set(Math.PI / 2, 0, 0);
+        const frameRetract = smooth01((t - 0.28) / 0.18) * (1 - smooth01((t - 0.50) / 0.45));
+        frame.position.set(0, 0, -frameRetract * 36);
         frame.material.opacity = state.xray ? 0.35 : 1.0;
         frame.material.depthWrite = !state.xray;
 
         if (cable) {
-          const cableIn = Math.max(overviewHold, smooth01((t - 1.02) / 0.42));
+          const cableIn = Math.max(ovCableHold, smooth01((t - 1.05) / 0.40));
           cable.visible = cableIn > 0.02;
-          // Feed cable coaxially along X through the Ø 8.0 mm pillar bores at Y = 36.8
-          cable.position.set(-(1 - cableIn) * 68, 36.8, 0);
+          cable.position.set(-(1 - cableIn) * 72, 37.0, 12.0);
           cable.material.opacity = cableIn * 0.94;
         }
 
-        const jawEnter = Math.max(overviewHold, smooth01((t - 1.38) / 0.58));
-        const jawRelease = smooth01((t - 3.45) / 0.52);
-        const jawVisible = Math.max(overviewHold, smooth01((t - 1.25) / 0.22));
+        const jawEnter = Math.max(ovJawHold, smooth01((t - 1.48) / 0.48));
+        const jawRelease = smooth01((t - 3.52) / 0.45);
+        const jawVisible = Math.max(ovJawHold, smooth01((t - 1.42) / 0.15));
         jaw.visible = jawVisible > 0.02;
-        jaw.position.set(0, 32 + (1 - jawEnter) * 32 + jawRelease * 32, 0);
+        jaw.position.set(0, 32 + (1 - jawEnter) * 32 + jawRelease * 32, 12.0);
         jaw.material.opacity = jawVisible * (state.xray ? 0.5 : 1.0);
 
-        pin.rotation.set(0, 0, -Math.PI / 2);
-        const pinEnter = Math.max(overviewHold, smooth01((t - 2.12) / 0.78));
-        const pinPull = smooth01((t - 3.02) / 0.44);
-        const pinVis = Math.max(overviewHold, smooth01((t - 2.02) / 0.22));
+        // D-shaft T-pin is already exported along X; shaft center is at Z_stl = 1.85 -> Y_local = 1.85
+        pin.rotation.set(0, 0, 0);
+        const pinEnter = Math.max(ovPinHold, smooth01((t - 2.08) / 0.78));
+        const pinPull = smooth01((t - 3.04) / 0.42);
+        const pinVis = Math.max(ovPinHold, smooth01((t - 2.02) / 0.15));
         pin.visible = pinVis > 0.02;
-        const slideX = -24 - (1 - pinEnter) * 48 - pinPull * 48;
-        pin.position.set(slideX, 47.5, 0);
+        const slideX = -(1 - pinEnter) * 48 - pinPull * 48;
+        pin.position.set(slideX, 47.8 - 1.85, 12.0);
         pin.material.opacity = pinVis;
       },
     });

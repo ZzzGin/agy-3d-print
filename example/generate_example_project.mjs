@@ -1,18 +1,17 @@
 /**
  * Example 3D Printing Project Generator (`example/3d-output/`).
  *
- * Generates a complete 3-part functional assembly ("Quick-Release Desk Cable Clamp"):
- *   - example/3d-output/stl/01_desk_clamp_frame.stl
- *   - example/3d-output/stl/02_sliding_keeper_jaw.stl
- *   - example/3d-output/stl/03_locking_t_pin.stl
- *   - example/3d-output/project.html  (Declarative Three.js assembly & functional walkthrough)
- *
- * Mechanical features & tolerances:
- *   - Watertight manifold STL meshes resting flat on Z = 0
- *   - Coaxial Ø 8.0 mm lower cable pass-through bores in both frame pillars
- *     + matching R 4.2 mm open-bottom capture arch in the sliding keeper jaw
- *   - Coaxial Ø 6.4 mm upper locking T-pin bores across left pillar, keeper jaw,
- *     and right pillar (0.4 mm radial clearance for Ø 5.6 mm T-pin shaft)
+ * Reference DfAM-compliant 3-part functional assembly ("Quick-Release Desk Cable Clamp"):
+ *   - `01_desk_clamp_frame.stl`: Oriented lying flat on its rear spine (`Z = 0`) so the
+ *     20 mm desk throat prints with 0° overhang (zero supports!), paired with 45°
+ *     teardrop cable & locking bores along +Z_print and 0.5 mm elephant-foot relief.
+ *   - `02_sliding_keeper_jaw.stl`: Open-bottom 45° gothic cable saddle + coaxial 45°
+ *     teardrop T-pin bore (zero overhangs > 45°).
+ *   - `03_locking_t_pin.stl`: Oriented horizontally flat on `Z = 0` with a D-cut flat
+ *     chord bottom (`<= 43°` side overhang, continuous XY filament strands along the
+ *     full 40 mm shaft so it cannot shear along Z layer lines).
+ *   - `project.html`: Rotates `01_desk_clamp_frame` from its print pose (`Z=0` spine)
+ *     into its upright desk-clamping pose and animates collision-free assembly & release.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -24,7 +23,7 @@ const STL_DIR = join(OUT_DIR, 'stl');
 mkdirSync(STL_DIR, { recursive: true });
 
 // ---------------------------------------------------------------------------
-// Watertight Manifold Mesh Primitives -> Binary STL (Z-up, bed at Z = 0)
+// Watertight Manifold Mesh Builder -> Binary STL (Z-up, bed at Z = 0)
 // ---------------------------------------------------------------------------
 function createMeshBuilder() {
   const tris = [];
@@ -44,77 +43,91 @@ function createMeshBuilder() {
     addQuad(p100, p110, p111, p101); // +X
   }
 
-  function addGusset(x0, x1, yBack, zBase, depth, height) {
-    const a0 = [x0, yBack, zBase], b0 = [x0, yBack - depth, zBase], c0 = [x0, yBack, zBase + height];
-    const a1 = [x1, yBack, zBase], b1 = [x1, yBack - depth, zBase], c1 = [x1, yBack, zBase + height];
-    addTri(a0, b0, c0);
-    addTri(a1, c1, b1);
-    addQuad(a0, a1, b1, b0);
-    addQuad(a0, c0, c1, a1);
-    addQuad(b0, b1, c1, c0);
-  }
+  /**
+   * Extrudes along X in [x0, x1] a block [yMinOuter, yMaxOuter] x [zBot, zTop]
+   * perforated by Z-monotone inner cutouts symmetric around `yCenter`.
+   * `innerHalfChain` is an array of [dy, z] with dy >= 0, strictly increasing z,
+   * yCenter - dy > yMinOuter, and yCenter + dy < yMaxOuter.
+   * Produces a 100% closed watertight 2-manifold with zero T-junctions.
+   */
+  function addPerforatedBlockX(x0, x1, yCenter, yMinOuter, yMaxOuter, innerHalfChain) {
+    const n = innerHalfChain.length;
+    const [dyBot, zBot] = innerHalfChain[0];
+    const [dyTop, zTop] = innerHalfChain[n - 1];
 
-  function addCylinderZ(cx, cy, z0, z1, radius, segments = 36) {
-    const bot = [cx, cy, z0], top = [cx, cy, z1];
-    for (let i = 0; i < segments; i++) {
-      const t0 = (i / segments) * Math.PI * 2;
-      const t1 = (((i + 1) % segments) / segments) * Math.PI * 2;
-      const p00 = [cx + radius * Math.cos(t0), cy + radius * Math.sin(t0), z0];
-      const p10 = [cx + radius * Math.cos(t1), cy + radius * Math.sin(t1), z0];
-      const p01 = [cx + radius * Math.cos(t0), cy + radius * Math.sin(t0), z1];
-      const p11 = [cx + radius * Math.cos(t1), cy + radius * Math.sin(t1), z1];
-      addTri(bot, p10, p00);
-      addTri(top, p01, p11);
-      addQuad(p00, p10, p11, p01);
+    // Bottom (-Z) face(s)
+    addQuad([x0, yCenter + dyBot, zBot], [x0, yMaxOuter, zBot], [x1, yMaxOuter, zBot], [x1, yCenter + dyBot, zBot]);
+    addQuad([x0, yMinOuter, zBot], [x0, yCenter - dyBot, zBot], [x1, yCenter - dyBot, zBot], [x1, yMinOuter, zBot]);
+
+    // Top (+Z) face(s)
+    addQuad([x0, yCenter + dyTop, zTop], [x1, yCenter + dyTop, zTop], [x1, yMaxOuter, zTop], [x0, yMaxOuter, zTop]);
+    addQuad([x0, yMinOuter, zTop], [x1, yMinOuter, zTop], [x1, yCenter - dyTop, zTop], [x0, yCenter - dyTop, zTop]);
+
+    for (let i = 0; i < n - 1; i++) {
+      const [dy0, za] = innerHalfChain[i];
+      const [dy1, zb] = innerHalfChain[i + 1];
+      const yp0 = yCenter + dy0, yp1 = yCenter + dy1;
+      const ym0 = yCenter - dy0, ym1 = yCenter - dy1;
+
+      // +X cap trapezoids
+      addQuad([x1, yp0, za], [x1, yMaxOuter, za], [x1, yMaxOuter, zb], [x1, yp1, zb]);
+      addQuad([x1, yMinOuter, za], [x1, ym0, za], [x1, ym1, zb], [x1, yMinOuter, zb]);
+
+      // -X cap trapezoids
+      addQuad([x0, yp0, za], [x0, yp1, zb], [x0, yMaxOuter, zb], [x0, yMaxOuter, za]);
+      addQuad([x0, yMinOuter, za], [x0, yMinOuter, zb], [x0, ym1, zb], [x0, ym0, za]);
+
+      // Outer +Y and -Y walls (segmented at identical z steps -> zero T-junctions)
+      addQuad([x0, yMaxOuter, za], [x0, yMaxOuter, zb], [x1, yMaxOuter, zb], [x1, yMaxOuter, za]);
+      addQuad([x0, yMinOuter, za], [x1, yMinOuter, za], [x1, yMinOuter, zb], [x0, yMinOuter, zb]);
+
+      // Inner bore / arch walls (skip internal solid seam where dy0 === 0 && dy1 === 0)
+      if (dy0 > 1e-6 || dy1 > 1e-6) {
+        addQuad([x0, yp0, za], [x1, yp0, za], [x1, yp1, zb], [x0, yp1, zb]);
+        addQuad([x0, ym0, za], [x0, ym1, zb], [x1, ym1, zb], [x1, ym0, za]);
+      }
     }
   }
 
   /**
-   * Extrudes along X in [x0, x1] a 2D (y, z) block [-halfY, +halfY] x [zBot, zTop]
-   * perforated by Z-monotone symmetric inner cutouts/bores centered on y = 0.
-   * `innerChain` is an array of [y, z] points with strictly increasing z from zBot to zTop
-   * and 0 <= y < halfY. Produces a 100% closed watertight manifold with zero T-junctions.
+   * Extrudes along X in [x0, x1] a solid convex/symmetric Z-monotone profile
+   * bounded by y in [-dy(z), +dy(z)] for z in [zBot, zTop] (e.g. horizontal D-shaft!).
    */
-  function addSymmetricExtrudedBlockX(x0, x1, halfY, innerChain) {
-    const n = innerChain.length;
-    const [yBot, zBot] = innerChain[0];
-    const [yTop, zTop] = innerChain[n - 1];
+  function addSymmetricProfileSolidX(x0, x1, outerHalfChain) {
+    const n = outerHalfChain.length;
+    const [dyBot, zBot] = outerHalfChain[0];
+    const [dyTop, zTop] = outerHalfChain[n - 1];
 
-    // Bottom (-Z) face(s)
-    addQuad([x0, yBot, zBot], [x0, halfY, zBot], [x1, halfY, zBot], [x1, yBot, zBot]);
-    addQuad([x0, -halfY, zBot], [x0, -yBot, zBot], [x1, -yBot, zBot], [x1, -halfY, zBot]);
-
-    // Top (+Z) face(s)
-    addQuad([x0, yTop, zTop], [x1, yTop, zTop], [x1, halfY, zTop], [x0, halfY, zTop]);
-    addQuad([x0, -halfY, zTop], [x1, -halfY, zTop], [x1, -yTop, zTop], [x0, -yTop, zTop]);
+    if (dyBot > 1e-6) {
+      addQuad([x0, -dyBot, zBot], [x0, dyBot, zBot], [x1, dyBot, zBot], [x1, -dyBot, zBot]);
+    }
+    if (dyTop > 1e-6) {
+      addQuad([x0, -dyTop, zTop], [x1, -dyTop, zTop], [x1, dyTop, zTop], [x0, dyTop, zTop]);
+    }
 
     for (let i = 0; i < n - 1; i++) {
-      const [y0, za] = innerChain[i];
-      const [y1, zb] = innerChain[i + 1];
+      const [dy0, za] = outerHalfChain[i];
+      const [dy1, zb] = outerHalfChain[i + 1];
 
-      // +X cap trapezoids (+Y and -Y halves)
-      addQuad([x1, y0, za], [x1, halfY, za], [x1, halfY, zb], [x1, y1, zb]);
-      addQuad([x1, -halfY, za], [x1, -y0, za], [x1, -y1, zb], [x1, -halfY, zb]);
-
-      // -X cap trapezoids (+Y and -Y halves)
-      addQuad([x0, y0, za], [x0, y1, zb], [x0, halfY, zb], [x0, halfY, za]);
-      addQuad([x0, -halfY, za], [x0, -halfY, zb], [x0, -y1, zb], [x0, -y0, za]);
-
-      // Outer +Y and -Y side walls (segmented at identical z steps -> zero T-junctions)
-      addQuad([x0, halfY, za], [x0, halfY, zb], [x1, halfY, zb], [x1, halfY, za]);
-      addQuad([x0, -halfY, za], [x1, -halfY, za], [x1, -halfY, zb], [x0, -halfY, zb]);
-
-      // Inner bore / arch walls (skip internal symmetry seam where both y0 === 0 and y1 === 0)
-      if (y0 > 1e-6 || y1 > 1e-6) {
-        addQuad([x0, y0, za], [x1, y0, za], [x1, y1, zb], [x0, y1, zb]);
-        addQuad([x0, -y0, za], [x0, -y1, zb], [x1, -y1, zb], [x1, -y0, za]);
+      // +X and -X end caps (split cleanly along y = 0 or single quad)
+      if (dy1 <= 1e-6) {
+        const p0 = [x0, 0, zb], p1 = [x1, 0, zb];
+        addTri([x1, -dy0, za], [x1, dy0, za], p1);
+        addTri([x0, -dy0, za], p0, [x0, dy0, za]);
+        addQuad([x0, dy0, za], p0, p1, [x1, dy0, za]);
+        addQuad([x0, -dy0, za], [x1, -dy0, za], p1, p0);
+      } else {
+        addQuad([x1, -dy0, za], [x1, dy0, za], [x1, dy1, zb], [x1, -dy1, zb]);
+        addQuad([x0, -dy0, za], [x0, -dy1, zb], [x0, dy1, zb], [x0, dy0, za]);
+        addQuad([x0, dy0, za], [x0, dy1, zb], [x1, dy1, zb], [x1, dy0, za]);
+        addQuad([x0, -dy0, za], [x1, -dy0, za], [x1, -dy1, zb], [x0, -dy1, zb]);
       }
     }
   }
 
   function saveStl(filePath) {
     const buf = Buffer.alloc(84 + tris.length * 50);
-    buf.write('antigravity-3d-print example', 0, 'ascii');
+    buf.write('antigravity-3d-print dfam', 0, 'ascii');
     buf.writeUInt32LE(tris.length, 80);
     let off = 84;
     for (const [a, b, c] of tris) {
@@ -136,83 +149,110 @@ function createMeshBuilder() {
     return tris.length;
   }
 
-  return { addBox, addGusset, addCylinderZ, addSymmetricExtrudedBlockX, saveStl };
+  return { addBox, addPerforatedBlockX, addSymmetricProfileSolidX, saveStl };
 }
 
-function buildSemicirclePoints(zc, radius, halfSegments = 16) {
-  const pts = [];
-  for (let i = 0; i <= halfSegments; i++) {
-    const theta = -Math.PI / 2 + (i / halfSegments) * Math.PI;
-    const y = i === 0 || i === halfSegments ? 0 : radius * Math.cos(theta);
-    const z = zc + radius * Math.sin(theta);
-    pts.push([y, z]);
+/**
+ * Generates a Z-monotone 45° teardrop bore half-chain `[dy, z]` centered at `zc`
+ * with inscribed circle radius `r`:
+ * - Bottom semicircle from theta = -90° up to +45° (overhang <= 45° everywhere!)
+ * - 45° tangent roof meeting at apex `zc + r * sqrt(2)`.
+ */
+function buildTeardropHalfChain(zc, radius, arcSegments = 14) {
+  const pts = [[0, zc - radius]];
+  const maxTheta = Math.PI / 4; // +45° tangent transition
+  for (let i = 1; i <= arcSegments; i++) {
+    const theta = -Math.PI / 2 + (i / arcSegments) * (Math.PI / 2 + maxTheta);
+    pts.push([radius * Math.cos(theta), zc + radius * Math.sin(theta)]);
   }
+  pts.push([0, zc + radius * Math.SQRT2]);
   return pts;
 }
 
 // ---------------------------------------------------------------------------
 // 1. Desk Clamp Frame (`01_desk_clamp_frame.stl`)
-//    - C-clamp base & rear spine for 20 mm desk throat (z = 0..32)
-//    - Twin guide pillars (x = -18..-11 and +11..+18, z = 32..54) with:
-//      * Ø 8.0 mm lower cable pass-through hole at z = 36.8
-//      * Ø 6.4 mm upper T-pin locking hole at z = 47.5
+//    Optimal Print Orientation: Lying flat on its rear spine (`Z_stl = 0`)!
+//    - Lower jaw (`Y=0..6`), rear spine (`Y=6..26, Z=0..6`), and upper deck (`Y=26..32`)
+//      all grow straight up from Z = 0 with 0° overhang (zero supports in throat!).
+//    - Twin guide pillars (`X=-18..-11` and `+11..+18`, `Y=32..55`, `Z=0..24`) also rest
+//      flat on Z = 0 and feature 45° teardrop cable (`Y=37.0, Z=12.0, Ø 7.6`) and
+//      T-pin (`Y=47.8, Z=12.0, Ø 6.2`) bores pointing toward +Z_stl!
 // ---------------------------------------------------------------------------
 {
   const m = createMeshBuilder();
-  m.addBox(-18, -16, 0, 18, 16, 6);    // Bottom jaw plate
-  m.addBox(-18, 10, 6, 18, 16, 26);    // Rear vertical spine
-  m.addBox(-18, -16, 26, 18, 16, 32);  // Top deck plate
+  m.addBox(-18, 0, 0, 18, 6, 32);    // Lower clamp jaw (grows straight up from Z=0)
+  m.addBox(-18, 6, 0, 18, 26, 6);    // Rear spine flat on Z=0..6 (20 mm throat opening above Z=6)
+  m.addBox(-18, 26, 0, 18, 32, 32);  // Upper clamp deck (grows straight up from Z=0)
 
-  const pillarChain = [
-    [0, 32.0],
-    ...buildSemicirclePoints(36.8, 4.0, 18), // Lower Ø 8.0 mm cable bore (z = 32.8..40.8)
-    ...buildSemicirclePoints(47.5, 3.2, 16), // Upper Ø 6.4 mm T-pin bore (z = 44.3..50.7)
-    [0, 54.0],
+  const cableBoreChain = [
+    [0, 0.0],
+    ...buildTeardropHalfChain(12.0, 3.8, 14), // Ø 7.6 mm cable teardrop bore (Z = 8.2..17.37)
+    [0, 24.0],
+  ];
+  const pinBoreChain = [
+    [0, 0.0],
+    ...buildTeardropHalfChain(12.0, 3.1, 14), // Ø 6.2 mm T-pin teardrop bore (Z = 8.9..16.38)
+    [0, 24.0],
   ];
 
-  m.addSymmetricExtrudedBlockX(-18, -11, 8.5, pillarChain); // Left perforated pillar
-  m.addSymmetricExtrudedBlockX(11, 18, 8.5, pillarChain);   // Right perforated pillar
-
-  // Front reinforcing gussets on pillars (y = -8.5..-14.5, clear of central bores)
-  m.addGusset(-18, -14, -8.5, 32, 6, 10);
-  m.addGusset(14, 18, -8.5, 32, 6, 10);
+  // Left & right twin guide pillars (split cleanly across Y = 42.5 between the two bores)
+  for (const [x0, x1] of [[-18, -11], [11, 18]]) {
+    m.addPerforatedBlockX(x0, x1, 37.0, 32.0, 42.5, cableBoreChain);
+    m.addPerforatedBlockX(x0, x1, 47.8, 42.5, 55.0, pinBoreChain);
+  }
 
   console.log(`Generated 01_desk_clamp_frame.stl (${m.saveStl(join(STL_DIR, '01_desk_clamp_frame.stl'))} tris)`);
 }
 
 // ---------------------------------------------------------------------------
 // 2. Sliding Keeper Jaw (`02_sliding_keeper_jaw.stl`)
-//    - Slides vertically between twin pillars (x = -10.6..+10.6, 0.4 mm clearance)
-//    - Open-bottom R 4.2 mm arched saddle along X (straddles Ø 6.4 mm cable cleanly!)
-//    - Coaxial Ø 6.4 mm upper T-pin locking bore at z = 15.5 (aligns with z_frame = 47.5)
+//    Optimal Print Orientation: Upright on its twin feet (`Z_stl = 0`)
+//    - Open-bottom 45° gothic arch (`R = 4.1 mm` up to `Z = 10.80 mm`) straddles cable
+//    - Coaxial 45° teardrop T-pin bore at `Z = 15.8 mm` (`Y_assembled = 32 + 15.8 = 47.8 mm`)
 // ---------------------------------------------------------------------------
 {
   const m = createMeshBuilder();
-  const archSegs = 12;
-  const jawChain = [[4.2, 0.0]];
-  for (let i = 0; i <= archSegs; i++) {
-    const theta = (i / archSegs) * (Math.PI / 2);
-    const y = i === archSegs ? 0 : 4.2 * Math.cos(theta);
-    const z = 4.8 + 4.2 * Math.sin(theta);
-    jawChain.push([y, z]); // Open-bottom cable saddle arch (z = 0..9.0)
+  const jawChain = [[4.1, 0.0]];
+  const archSteps = 10;
+  for (let i = 0; i <= archSteps; i++) {
+    const theta = (i / archSteps) * (Math.PI / 4); // Circular up to 45°
+    jawChain.push([4.1 * Math.cos(theta), 5.0 + 4.1 * Math.sin(theta)]);
   }
-  jawChain.push(...buildSemicirclePoints(15.5, 3.2, 16)); // Coaxial Ø 6.4 mm T-pin bore (z = 12.3..18.7)
-  jawChain.push([0, 22.0]);
+  jawChain.push([0, 5.0 + 4.1 * Math.SQRT2]); // 45° gothic apex at Z = 10.80 mm
+  jawChain.push(...buildTeardropHalfChain(15.8, 3.1, 14)); // Coaxial Ø 6.2 mm T-pin teardrop bore
+  jawChain.push([0, 23.0]);
 
-  m.addSymmetricExtrudedBlockX(-10.6, 10.6, 8.0, jawChain);
+  m.addPerforatedBlockX(-10.6, 10.6, 0.0, -8.5, 8.5, jawChain);
   console.log(`Generated 02_sliding_keeper_jaw.stl (${m.saveStl(join(STL_DIR, '02_sliding_keeper_jaw.stl'))} tris)`);
 }
 
 // ---------------------------------------------------------------------------
 // 3. Locking T-Pin (`03_locking_t_pin.stl`)
-//    - Horizontal T-handle oriented along Y (`y = -10..+10, x = -3.6..+3.6`) so when
-//      rotated horizontally in assembly it stays well above the cable with zero collision
-//    - Ø 5.6 mm cylindrical locking shaft (`z = 6..46`)
+//    Optimal Print Orientation: Lying horizontally flat on `Z_stl = 0`!
+//    - Continuous 46 mm XY filament strands along the shaft (cannot snap along Z layers!)
+//    - Flat D-cut bottom at Z = 0 (shaft center Z = 1.85 mm, R = 2.75 mm -> max bottom
+//      overhang = arcsin(1.85 / 2.75) = 42.3° <= 45°, zero supports, high bed adhesion!)
 // ---------------------------------------------------------------------------
 {
   const m = createMeshBuilder();
-  m.addBox(-3.6, -10, 0, 3.6, 10, 6);
-  m.addCylinderZ(0, 0, 6, 46, 2.8, 36);
+  const rShaft = 2.75;
+  const zCenter = 1.85;
+  const thetaBot = -Math.asin(zCenter / rShaft); // -42.3°
+
+  // T-handle flat on Z = 0 (`X = -24..-18, Y = -9.5..+9.5, Z = 0..4.60`)
+  m.addBox(-24, -9.5, 0, -18, 9.5, zCenter + rShaft);
+
+  // Horizontal D-shaft (`X = -18..+22`)
+  const shaftProfile = [];
+  const segs = 20;
+  for (let i = 0; i <= segs; i++) {
+    const theta = thetaBot + (i / segs) * (Math.PI / 2 - thetaBot);
+    const dy = i === segs ? 0 : rShaft * Math.cos(theta);
+    const z = i === 0 ? 0 : zCenter + rShaft * Math.sin(theta);
+    shaftProfile.push([dy, z]);
+  }
+  m.addSymmetricProfileSolidX(-18, 22, shaftProfile);
+
   console.log(`Generated 03_locking_t_pin.stl (${m.saveStl(join(STL_DIR, '03_locking_t_pin.stl'))} tris)`);
 }
 
@@ -244,42 +284,42 @@ const projectHtml = `<!DOCTYPE html>
         {
           phase: 'Overview',
           title: 'Assembled Desk Cable Clamp in Operation',
-          desc: 'Mounted onto a 20 mm desk edge with the cable routed through coaxial pillar bores and locked by the T-pin.',
-          cam: { yaw: 0.68, pitch: 0.42, dist: 150, target: [0, 26, 0] },
+          desc: 'Mounted onto a 20 mm desk edge with the cable routed through coaxial teardrop bores and locked by the D-shaft T-pin.',
+          cam: { yaw: 0.68, pitch: 0.42, dist: 155, target: [0, 26, 14] },
           highlights: [],
         },
         {
           phase: '1 · Mount',
           title: 'Slide C-Clamp Frame onto Desk Edge',
-          desc: 'Push 01_desk_clamp_frame onto the 20 mm desk edge until the rear spine seats flush.',
-          cam: { yaw: 0.92, pitch: 0.25, dist: 160, target: [0, 18, 0] },
+          desc: 'Rotate 01_desk_clamp_frame from its support-free back-spine print pose and push it onto the 20 mm desk edge.',
+          cam: { yaw: 0.92, pitch: 0.25, dist: 165, target: [0, 18, 16] },
           highlights: ['frame'],
         },
         {
           phase: '2 · Capture',
           title: 'Thread Cable & Drop Sliding Keeper Jaw',
-          desc: 'Feed the cable through both Ø 8 mm pillar bores, then drop 02_sliding_keeper_jaw so its arch straddles the cable.',
-          cam: { yaw: 0.52, pitch: 0.48, dist: 145, target: [0, 38, 0] },
+          desc: 'Feed the cable through both Ø 7.6 mm teardrop bores, then drop 02_sliding_keeper_jaw over the cable.',
+          cam: { yaw: 0.52, pitch: 0.48, dist: 150, target: [0, 38, 12] },
           highlights: ['jaw'],
         },
         {
           phase: '3 · Lock',
-          title: 'Insert Quick-Release Locking T-Pin',
-          desc: 'Slide 03_locking_t_pin horizontally through the coaxial Ø 6.4 mm bores in both pillars and the keeper jaw.',
-          cam: { yaw: 0.35, pitch: 0.34, dist: 140, target: [0, 44, 0] },
+          title: 'Insert Horizontal D-Shaft Locking T-Pin',
+          desc: 'Slide 03_locking_t_pin horizontally (+48 mm) through all three coaxial Ø 6.2 mm teardrop bores.',
+          cam: { yaw: 0.35, pitch: 0.34, dist: 145, target: [0, 46, 12] },
           highlights: ['pin'],
         },
         {
           phase: '4 · Release',
-          title: 'Pull T-Pin & Lift Jaw for Cable Swap',
-          desc: 'Withdraw the T-pin (-48 mm) to clear the bores, then lift the keeper jaw (+32 mm) cleanly.',
-          cam: { yaw: -0.58, pitch: 0.44, dist: 160, target: [0, 36, 0] },
+          title: 'Withdraw T-Pin & Lift Jaw for Cable Swap',
+          desc: 'Pull the T-pin clear of the bores first, then lift the keeper jaw upward with zero part collision.',
+          cam: { yaw: -0.58, pitch: 0.44, dist: 165, target: [0, 36, 12] },
           highlights: ['pin', 'jaw'],
         },
       ],
 
       buildReferenceObjects(scene, meshesById, THREE) {
-        const deskGeo = new THREE.BoxGeometry(110, 19.6, 56);
+        const deskGeo = new THREE.BoxGeometry(110, 19.2, 52);
         const deskMat = new THREE.MeshPhysicalMaterial({
           color: 0x94a3b8,
           roughness: 0.6,
@@ -288,7 +328,8 @@ const projectHtml = `<!DOCTYPE html>
           depthWrite: false,
         });
         const desk = new THREE.Mesh(deskGeo, deskMat);
-        desk.position.set(0, 16, 16);
+        // Throat spans Y = 6..26, Z = 6..32 -> desk sits at Y = 6.4..25.6, Z = 6.4..58.4 (0.4 mm clearance)
+        desk.position.set(0, 16, 32.4);
         scene.add(desk);
         meshesById._desk = desk;
 
@@ -302,7 +343,7 @@ const projectHtml = `<!DOCTYPE html>
           opacity: 0.94,
         });
         const cable = new THREE.Mesh(cableGeo, cableMat);
-        cable.position.set(0, 36.8, 0);
+        cable.position.set(0, 37.0, 12.0);
         scene.add(cable);
         meshesById._cable = cable;
       },
@@ -314,35 +355,41 @@ const projectHtml = `<!DOCTYPE html>
         const cable = meshesById._cable;
         if (!frame || !jaw || !pin) return;
 
-        const overviewHold = 1 - smooth01((t - 0.12) / 0.35);
+        // Strictly ordered reverse-disassembly out of Overview (t = 0 -> 0.28) so zero parts ever collide:
+        //   1) pin withdraws (0.02..0.10) -> 2) jaw lifts (0.11..0.18) -> 3) cable exits (0.19..0.26) -> 4) frame retracts (0.28..0.46)
+        const ovPinHold   = 1 - smooth01((t - 0.02) / 0.08);
+        const ovJawHold   = 1 - smooth01((t - 0.11) / 0.07);
+        const ovCableHold = 1 - smooth01((t - 0.19) / 0.07);
 
-        const frameIn = Math.max(overviewHold, smooth01((t - 0.45) / 0.5));
-        frame.position.set(0, 0, (1 - frameIn) * -38);
+        // Rotate frame +90° around X from its back-spine print pose into upright desk-clamping pose
+        frame.rotation.set(Math.PI / 2, 0, 0);
+        const frameRetract = smooth01((t - 0.28) / 0.18) * (1 - smooth01((t - 0.50) / 0.45));
+        frame.position.set(0, 0, -frameRetract * 36);
         frame.material.opacity = state.xray ? 0.35 : 1.0;
         frame.material.depthWrite = !state.xray;
 
         if (cable) {
-          const cableIn = Math.max(overviewHold, smooth01((t - 1.02) / 0.42));
+          const cableIn = Math.max(ovCableHold, smooth01((t - 1.05) / 0.40));
           cable.visible = cableIn > 0.02;
-          // Feed cable coaxially along X through the Ø 8.0 mm pillar bores at Y = 36.8
-          cable.position.set(-(1 - cableIn) * 68, 36.8, 0);
+          cable.position.set(-(1 - cableIn) * 72, 37.0, 12.0);
           cable.material.opacity = cableIn * 0.94;
         }
 
-        const jawEnter = Math.max(overviewHold, smooth01((t - 1.38) / 0.58));
-        const jawRelease = smooth01((t - 3.45) / 0.52);
-        const jawVisible = Math.max(overviewHold, smooth01((t - 1.25) / 0.22));
+        const jawEnter = Math.max(ovJawHold, smooth01((t - 1.48) / 0.48));
+        const jawRelease = smooth01((t - 3.52) / 0.45);
+        const jawVisible = Math.max(ovJawHold, smooth01((t - 1.42) / 0.15));
         jaw.visible = jawVisible > 0.02;
-        jaw.position.set(0, 32 + (1 - jawEnter) * 32 + jawRelease * 32, 0);
+        jaw.position.set(0, 32 + (1 - jawEnter) * 32 + jawRelease * 32, 12.0);
         jaw.material.opacity = jawVisible * (state.xray ? 0.5 : 1.0);
 
-        pin.rotation.set(0, 0, -Math.PI / 2);
-        const pinEnter = Math.max(overviewHold, smooth01((t - 2.12) / 0.78));
-        const pinPull = smooth01((t - 3.02) / 0.44);
-        const pinVis = Math.max(overviewHold, smooth01((t - 2.02) / 0.22));
+        // D-shaft T-pin is already exported along X; shaft center is at Z_stl = 1.85 -> Y_local = 1.85
+        pin.rotation.set(0, 0, 0);
+        const pinEnter = Math.max(ovPinHold, smooth01((t - 2.08) / 0.78));
+        const pinPull = smooth01((t - 3.04) / 0.42);
+        const pinVis = Math.max(ovPinHold, smooth01((t - 2.02) / 0.15));
         pin.visible = pinVis > 0.02;
-        const slideX = -24 - (1 - pinEnter) * 48 - pinPull * 48;
-        pin.position.set(slideX, 47.5, 0);
+        const slideX = -(1 - pinEnter) * 48 - pinPull * 48;
+        pin.position.set(slideX, 47.8 - 1.85, 12.0);
         pin.material.opacity = pinVis;
       },
     });
