@@ -1,12 +1,11 @@
 /**
  * 3D Printing Project Viewer frontend entry point.
  *
- * Styled in native Antigravity Day/Night theme tokens with two tabs:
- * 1. Objects tab: vertical scrollable parts list + gray build plate +
- *    3D spatial annotations + icon-only Config menu.
- * 2. Walkthrough tab: sandboxed `3d-output/project.html` with left vertical
- *    scroll timeline, vertical parts list, gesture hints, and shared top-right
- *    Config menu (Auto-Cam, X-Ray, Reset).
+ * Features:
+ * - Native Antigravity Day/Night theme & responsive font scaling
+ * - Unified project-wide 3D Spatial Annotations across ALL STL parts in Objects
+ *   AND all steps in Walkthrough — preserved across file switches & tab switches,
+ *   globally numbered #1..#N, click-to-fly across tabs/parts, and batch-submitted!
  */
 import {
   currentConversationId,
@@ -29,6 +28,14 @@ const $ = (id) => document.getElementById(id);
 
 const viewer = new StlViewer($('viewport'));
 
+// Cache parsed ArrayBuffers by modelKey so switching parts & batch snapshots are instant
+const stlBufferCache = new Map();
+
+// Unified project-wide chronological list of annotations across Objects parts & Walkthrough:
+// [{ uid, source: 'objects' | 'walkthrough', item, displayNum }]
+const unifiedAnnotations = [];
+const inputByUid = new Map();
+
 const state = {
   tab: requestedTab === 'walkthrough' ? 'walkthrough' : 'objects',
   tabExplicitlyChosen: Boolean(requestedTab),
@@ -38,6 +45,7 @@ const state = {
   walkthroughMtime: 0,
   walkthroughAutoCam: true,
   walkthroughXray: false,
+  drawColor: '#ef4444',
   files: [],
   etag: '',
   currentPath: requestedFile,
@@ -49,6 +57,15 @@ const state = {
   submitting: false,
 };
 
+function formatPartLabel(filename) {
+  const raw = String(filename || '').replace(/\.stl$/i, '').replace(/^\d+[\s._-]*/, '');
+  const words = raw.split(/[_\s-]+/).filter(Boolean);
+  if (!words.length) return String(filename || 'Part');
+  return words
+    .map((w) => (w.length <= 2 && /^[a-z0-9]+$/i.test(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)))
+    .join(' ');
+}
+
 const walkthrough = new WalkthroughHost($('walkthrough-frame'), {
   onStateChange: ({ autoCam, xray }) => {
     state.walkthroughAutoCam = autoCam;
@@ -57,6 +74,58 @@ const walkthrough = new WalkthroughHost($('walkthrough-frame'), {
     $('btn-wk-autocam').setAttribute('aria-checked', String(autoCam));
     $('btn-wk-xray').classList.toggle('active', xray);
     $('btn-wk-xray').setAttribute('aria-checked', String(xray));
+    walkthrough.sendAnnotCommand({ action: 'setColor', color: state.drawColor });
+    walkthrough.sendAnnotCommand({ action: 'setDockOpen', open: unifiedAnnotations.length > 0 });
+    pushDisplayNumbersToWalkthrough();
+  },
+  onAnnotationAdded: (wkItem) => {
+    unifiedAnnotations.push({
+      uid: wkItem.uid,
+      source: 'walkthrough',
+      item: wkItem,
+      displayNum: unifiedAnnotations.length + 1,
+    });
+    syncUnifiedAnnotations({ focusUid: wkItem.uid });
+  },
+  onAnnotationSelect: (uid) => {
+    annotator.setSelectedUid('');
+    walkthrough.sendAnnotCommand({ action: 'select', uid });
+    const inp = inputByUid.get(uid);
+    if (inp) {
+      inp.focus();
+      inp.scrollIntoView({ block: 'nearest' });
+    }
+  },
+  onWalkthroughReset: () => {
+    // Only triggered when project.html / STLs actually reloaded from disk
+    let changed = false;
+    for (let i = unifiedAnnotations.length - 1; i >= 0; i--) {
+      if (unifiedAnnotations[i].source === 'walkthrough') {
+        unifiedAnnotations.splice(i, 1);
+        changed = true;
+      }
+    }
+    if (changed) syncUnifiedAnnotations();
+  },
+});
+
+const annotator = new SpatialAnnotator($('annotate-canvas'), viewer, {
+  onItemAdded: (objItem) => {
+    unifiedAnnotations.push({
+      uid: objItem.uid,
+      source: 'objects',
+      item: objItem,
+      displayNum: unifiedAnnotations.length + 1,
+    });
+    syncUnifiedAnnotations({ focusUid: objItem.uid });
+  },
+  onSelectUid: (uid) => {
+    walkthrough.sendAnnotCommand({ action: 'select', uid: '' });
+    const inp = inputByUid.get(uid);
+    if (inp) {
+      inp.focus();
+      inp.scrollIntoView({ block: 'nearest' });
+    }
   },
 });
 
@@ -100,7 +169,7 @@ function showToast(msg) {
 }
 
 // ---------------------------------------------------------------------------
-// Config Popover Menu (Context-sensitive for Objects vs Walkthrough tab)
+// Config Popover Menu
 // ---------------------------------------------------------------------------
 function setConfigMenuOpen(open) {
   state.menuOpen = Boolean(open);
@@ -121,15 +190,11 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ---------------------------------------------------------------------------
-// Tab Switching & Vertical Parts Panel
+// Tab Switching & Right Vertical Parts Panel
 // ---------------------------------------------------------------------------
-function formatPartLabel(filename) {
-  const raw = filename.replace(/\.stl$/i, '').replace(/^\d+[\s._-]*/, '');
-  const words = raw.split(/[_\s-]+/).filter(Boolean);
-  if (!words.length) return filename;
-  return words
-    .map((w) => (w.length <= 2 && /^[a-z0-9]+$/i.test(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)))
-    .join(' ');
+function isWalkthroughActive() {
+  const showTabs = Boolean(state.projectDir || state.hasWalkthrough);
+  return state.tab === 'walkthrough' && showTabs;
 }
 
 function renderObjectsPartsList(files) {
@@ -172,16 +237,17 @@ function updateHudForTab() {
   $('mode-tabs').classList.toggle('hidden', !showTabs);
   $('objects-count').textContent = String(state.files.length);
 
-  const isWalk = state.tab === 'walkthrough' && showTabs;
-  $('objects-pane').classList.toggle('hidden', isWalk);
-  $('walkthrough-pane').classList.toggle('hidden', !isWalk);
+  const isWalk = isWalkthroughActive();
+  // Use .pane-inactive instead of display:none so both WebGL viewports preserve dimensions & state!
+  $('objects-pane').classList.toggle('pane-inactive', isWalk);
+  $('walkthrough-pane').classList.remove('hidden');
+  $('walkthrough-pane').classList.toggle('pane-inactive', !isWalk);
 
   $('tab-objects').classList.toggle('active', !isWalk);
   $('tab-objects').setAttribute('aria-selected', String(!isWalk));
   $('tab-walkthrough').classList.toggle('active', isWalk);
   $('tab-walkthrough').setAttribute('aria-selected', String(isWalk));
 
-  // Switch active Config menu section to match current tab
   $('config-objects-section').classList.toggle('hidden', isWalk);
   $('config-walkthrough-section').classList.toggle('hidden', !isWalk);
   $('walkthrough-empty').classList.toggle('hidden', !isWalk || state.hasWalkthrough);
@@ -196,6 +262,7 @@ function updateHudForTab() {
     viewer.resize();
     annotator.resize();
   }
+  syncDockVisibility();
 }
 
 function setActiveTab(tabName, { userInitiated = false } = {}) {
@@ -212,58 +279,169 @@ function setActiveTab(tabName, { userInitiated = false } = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// 3D Spatial Annotations & Floating Dock (Objects Tab)
+// Unified Persistent 3D Spatial Annotations & Batch Submission
 // ---------------------------------------------------------------------------
-const commentInputs = [];
+function pushDisplayNumbersToWalkthrough() {
+  const wkMap = {};
+  for (const entry of unifiedAnnotations) {
+    if (entry.source === 'walkthrough') {
+      wkMap[entry.uid] = entry.displayNum;
+    }
+  }
+  walkthrough.sendAnnotCommand({ action: 'setDisplayNumbers', map: wkMap });
+}
 
 function syncDockVisibility() {
+  const count = unifiedAnnotations.length;
   const hasModel = viewer.hasModel();
-  const count = annotator.getItems().length;
   $('comments-drawer').classList.toggle('hidden', count === 0);
   $('gesture-hint').classList.toggle('hidden', !hasModel || count > 0);
+  walkthrough.sendAnnotCommand({ action: 'setDockOpen', open: count > 0 });
   $('dock-count').textContent = `3D Annotations (${count})`;
   updateSubmitButton();
 }
 
 function updateSubmitButton() {
-  const items = annotator.getItems();
+  const count = unifiedAnnotations.length;
   const btn = $('btn-submit-comments');
-  btn.disabled = state.submitting || items.length === 0;
+  btn.disabled = state.submitting || count === 0;
   if (state.submitting) {
     btn.textContent = 'Sending…';
   } else {
-    btn.textContent = items.length > 0 ? `Send (${items.length})` : 'Send to Agent';
+    btn.textContent = count > 0 ? `Send (${count})` : 'Send to Agent';
   }
 }
 
-function renderCommentsList(items, { focusIndex = -1 } = {}) {
+async function focusUnifiedEntry(entry) {
+  if (!entry) return;
+  if (entry.source === 'walkthrough') {
+    annotator.setSelectedUid('');
+    if (!isWalkthroughActive()) {
+      setActiveTab('walkthrough', { userInitiated: true });
+    }
+    walkthrough.sendAnnotCommand({ action: 'focus', uid: entry.uid });
+  } else {
+    walkthrough.sendAnnotCommand({ action: 'select', uid: '' });
+    if (isWalkthroughActive()) {
+      setActiveTab('objects', { userInitiated: true });
+    }
+    const objItem = entry.item;
+    if (annotator.modelContext.key !== objItem.modelKey) {
+      const serverFile = state.files.find((f) => f.path === objItem.filePath);
+      if (serverFile) {
+        await loadFromServer(serverFile, false);
+      } else if (stlBufferCache.has(objItem.modelKey)) {
+        viewer.loadBuffer(stlBufferCache.get(objItem.modelKey), {
+          preserveCamera: false,
+          modelKey: objItem.modelKey,
+        });
+        annotator.setModelContext({
+          key: objItem.modelKey,
+          filePath: objItem.filePath,
+          fileName: objItem.fileName,
+          partLabel: objItem.partLabel,
+        });
+        state.currentPath = objItem.filePath;
+        state.currentName = objItem.fileName;
+        updateHudForTab();
+      }
+    }
+    annotator.focusByUid(entry.uid);
+  }
+}
+
+function removeUnifiedEntryByUid(uid) {
+  const idx = unifiedAnnotations.findIndex((e) => e.uid === uid);
+  if (idx < 0) return;
+  const [removed] = unifiedAnnotations.splice(idx, 1);
+  if (removed.source === 'walkthrough') {
+    walkthrough.sendAnnotCommand({ action: 'remove', uid });
+  } else {
+    annotator.removeByUid(uid);
+  }
+  syncUnifiedAnnotations();
+}
+
+function undoLastAnnotation() {
+  if (!unifiedAnnotations.length) return;
+  const last = unifiedAnnotations[unifiedAnnotations.length - 1];
+  removeUnifiedEntryByUid(last.uid);
+}
+
+function clearAllAnnotations() {
+  unifiedAnnotations.length = 0;
+  annotator.clear();
+  walkthrough.sendAnnotCommand({ action: 'clear' });
+  syncUnifiedAnnotations();
+}
+
+function syncUnifiedAnnotations({ focusUid = '' } = {}) {
+  // Recompute sequential global numbers #1..#N across all parts & tabs
+  unifiedAnnotations.forEach((entry, idx) => {
+    entry.displayNum = idx + 1;
+    entry.item.displayNum = idx + 1;
+  });
+  annotator.redrawBadges();
+  pushDisplayNumbersToWalkthrough();
+
   const list = $('comments-list');
   list.textContent = '';
-  commentInputs.length = 0;
+  inputByUid.clear();
 
-  items.forEach((item, idx) => {
+  const multiFileProject = Boolean(state.projectDir) || state.files.length > 1;
+
+  for (const entry of unifiedAnnotations) {
+    const num = entry.displayNum;
+    const item = entry.item;
+    const isWalk = entry.source === 'walkthrough';
+
     const row = document.createElement('div');
     row.className = 'comment-row';
+
+    let tagLabel;
+    let placeholderCtx;
+    if (isWalk) {
+      tagLabel = `Walkthrough · Step ${item.stepIdx}`;
+      placeholderCtx = `Walkthrough · ${item.partLabel || 'Assembly'}`;
+    } else {
+      const viewLbl = item.bookmark.viewInfo.viewLabel;
+      tagLabel = multiFileProject && item.partLabel
+        ? `${item.partLabel} · ${viewLbl}`
+        : viewLbl;
+      placeholderCtx = item.partLabel || (item.kind === 'pin' ? 'pin' : '3D stroke');
+    }
 
     const badge = document.createElement('button');
     badge.type = 'button';
     badge.className = 'comment-badge';
     badge.style.background = item.color;
-    badge.title = `Fly camera to #${idx + 1} (${item.bookmark.viewInfo.viewLabel})`;
-    badge.textContent = String(idx + 1);
-    badge.addEventListener('click', () => {
-      annotator.focusItem(idx);
+    badge.title = `Jump to #${num} (${tagLabel})`;
+    badge.textContent = String(num);
+    badge.addEventListener('click', async () => {
+      await focusUnifiedEntry(entry);
       input.focus();
     });
 
     const input = document.createElement('input');
     input.type = 'text';
     input.className = 'comment-input';
-    input.placeholder = `Comment on #${idx + 1} (${item.kind === 'pin' ? 'pin' : '3D stroke'})…`;
+    input.placeholder = `Comment on #${num} (${placeholderCtx})…`;
     input.value = item.comment || '';
-    input.addEventListener('focus', () => annotator.setSelectedIndex(idx));
+    input.addEventListener('focus', () => {
+      if (isWalk) {
+        annotator.setSelectedUid('');
+        walkthrough.sendAnnotCommand({ action: 'select', uid: entry.uid });
+      } else {
+        walkthrough.sendAnnotCommand({ action: 'select', uid: '' });
+        annotator.setSelectedUid(entry.uid);
+      }
+    });
     input.addEventListener('input', (e) => {
-      annotator.setComment(idx, e.target.value);
+      const val = e.target.value;
+      item.comment = val;
+      if (isWalk) {
+        walkthrough.sendAnnotCommand({ action: 'setComment', uid: entry.uid, comment: val });
+      }
       updateSubmitButton();
     });
     input.addEventListener('keydown', (e) => {
@@ -272,90 +450,112 @@ function renderCommentsList(items, { focusIndex = -1 } = {}) {
         submitAnnotations();
       }
     });
-    commentInputs.push(input);
+    inputByUid.set(entry.uid, input);
 
     const viewTag = document.createElement('span');
     viewTag.className = 'comment-view-tag';
-    viewTag.title = 'Click to fly back to saved camera angle';
-    viewTag.textContent = item.bookmark.viewInfo.viewLabel;
-    viewTag.addEventListener('click', () => {
-      annotator.focusItem(idx);
+    viewTag.title = `Jump to ${tagLabel}`;
+    viewTag.textContent = tagLabel;
+    viewTag.addEventListener('click', async () => {
+      await focusUnifiedEntry(entry);
       input.focus();
     });
 
     const del = document.createElement('button');
     del.type = 'button';
     del.className = 'comment-del';
-    del.title = `Remove #${idx + 1}`;
+    del.title = `Remove #${num}`;
     del.textContent = '×';
-    del.addEventListener('click', () => annotator.removeItem(idx));
+    del.addEventListener('click', () => removeUnifiedEntryByUid(entry.uid));
 
     row.append(badge, input, viewTag, del);
     list.appendChild(row);
 
-    if (idx === focusIndex) {
-      requestAnimationFrame(() => input.focus());
+    if (entry.uid === focusUid) {
+      requestAnimationFrame(() => {
+        input.focus();
+        input.scrollIntoView({ block: 'nearest' });
+      });
     }
-  });
+  }
 
   syncDockVisibility();
 }
 
-const annotator = new SpatialAnnotator($('annotate-canvas'), viewer, {
-  onChange: (items, opts) => renderCommentsList(items, opts),
-  onSelect: (idx) => {
-    if (commentInputs[idx]) commentInputs[idx].focus();
-  },
-});
-
-function buildAgentPrompt(snapshots, imagePaths) {
-  const items = annotator.getItems();
+function buildUnifiedAgentPrompt(snapshots, imagePaths) {
   const note = $('general-note').value.trim();
-  const metrics = viewer.lastMetrics;
-  const targetLabel = state.currentPath || state.currentName || 'current STL model';
+  const targetHeader = state.projectDir
+    ? `3D printing project \`${state.projectDir}\``
+    : `STL model \`${state.currentPath || state.currentName || 'current model'}\``;
 
   const lines = [
-    `Please update the 3D model based on my multi-angle 3D annotations on \`${targetLabel}\`.`,
+    `Please update the ${targetHeader} based on my 3D spatial annotations (#1–#${unifiedAnnotations.length}):`,
   ];
 
-  if (metrics?.dimensions) {
-    const d = metrics.dimensions;
-    lines.push(`Part size: ${d.x.toFixed(1)} × ${d.y.toFixed(1)} × ${d.z.toFixed(1)} mm`);
-  }
-
-  const itemToViewNum = new Map();
+  const uidToViewNum = new Map();
   lines.push('', 'Annotated view snapshots (inspect all with `read_file`):');
   snapshots.forEach((snap, vIdx) => {
     const viewNum = vIdx + 1;
-    snap.itemIndices.forEach((i) => itemToViewNum.set(i, viewNum));
-    const shown = snap.itemIndices.map((i) => `#${i + 1}`).join(', ');
+    for (const uid of snap.itemUids || []) {
+      uidToViewNum.set(uid, viewNum);
+    }
+    const shown = (snap.displayNums || []).map((n) => `#${n}`).join(', ');
     const imgPath = imagePaths[vIdx] || imagePaths[0];
-    lines.push(`- **View ${viewNum} (${snap.viewInfo.viewLabel}${shown ? `, shows ${shown}` : ''})**: \`${imgPath}\``);
+    lines.push(`- **View ${viewNum} (${snap.viewLabel}${shown ? `, shows ${shown}` : ''})**: \`${imgPath}\``);
   });
 
   lines.push('', 'Annotations:');
-  items.forEach((item, idx) => {
-    const viewNum = itemToViewNum.get(idx) || 1;
-    const p = item.rawPoint;
-    let loc = `View ${viewNum} | STL (${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)}) mm`;
-    if (item.rawBounds) {
-      const b = item.rawBounds;
-      loc += `, span X[${b.min.x.toFixed(1)}..${b.max.x.toFixed(1)}] Y[${b.min.y.toFixed(1)}..${b.max.y.toFixed(1)}] Z[${b.min.z.toFixed(1)}..${b.max.z.toFixed(1)}]`;
+  for (const entry of unifiedAnnotations) {
+    const n = entry.displayNum;
+    const item = entry.item;
+    const viewNum = uidToViewNum.get(entry.uid) || 1;
+    let loc;
+
+    if (entry.source === 'walkthrough') {
+      const targetDesc = item.isPart && item.partFile
+        ? `Part \`${item.partFile}\` (${item.partLabel})`
+        : `Object \`${item.partLabel || item.partId}\``;
+      loc = `View ${viewNum} | Walkthrough Step ${item.stepIdx} (t=${item.stepT}, "${item.stepTitle}") | ${targetDesc}`;
+      if (item.isPart && item.rawPoint) {
+        const p = item.rawPoint;
+        loc += ` | Part STL (${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)}) mm`;
+        if (item.rawBounds) {
+          const b = item.rawBounds;
+          loc += `, span X[${b.min.x.toFixed(1)}..${b.max.x.toFixed(1)}] Y[${b.min.y.toFixed(1)}..${b.max.y.toFixed(1)}] Z[${b.min.z.toFixed(1)}..${b.max.z.toFixed(1)}]`;
+        }
+      } else if (item.worldPoint) {
+        const w = item.worldPoint;
+        loc += ` | Assembly (${w.x}, ${w.y}, ${w.z}) mm`;
+      }
+    } else {
+      const partRef = item.filePath || item.fileName || 'STL';
+      loc = `View ${viewNum} | Objects \`${partRef}\``;
+      if (item.dimensions) {
+        const d = item.dimensions;
+        loc += ` (${d.x.toFixed(1)}×${d.y.toFixed(1)}×${d.z.toFixed(1)} mm)`;
+      }
+      const p = item.rawPoint;
+      loc += ` | STL (${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)}) mm`;
+      if (item.rawBounds) {
+        const b = item.rawBounds;
+        loc += `, span X[${b.min.x.toFixed(1)}..${b.max.x.toFixed(1)}] Y[${b.min.y.toFixed(1)}..${b.max.y.toFixed(1)}] Z[${b.min.z.toFixed(1)}..${b.max.z.toFixed(1)}]`;
+      }
+      if (item.rawNormal) {
+        const nr = item.rawNormal;
+        loc += `, normal (${nr.x.toFixed(2)}, ${nr.y.toFixed(2)}, ${nr.z.toFixed(2)})`;
+      }
     }
-    if (item.rawNormal) {
-      const n = item.rawNormal;
-      loc += `, normal (${n.x.toFixed(2)}, ${n.y.toFixed(2)}, ${n.z.toFixed(2)})`;
-    }
-    const text = item.comment.trim() || '(see marked region in screenshot)';
-    lines.push(`${idx + 1}. **[#${idx + 1} — ${loc}]**: ${text}`);
-  });
+
+    const text = (item.comment || '').trim() || '(see marked region in screenshot)';
+    lines.push(`${n}. **[#${n} — ${loc}]**: ${text}`);
+  }
 
   if (note) {
     lines.push('', `Overall note: ${note}`);
   }
 
   if (state.projectDir) {
-    lines.push('', `After updating the CAD source, re-export affected STLs under \`${state.projectDir}/stl/\` and update \`${state.projectDir}/project.html\` if assembly geometry changed.`);
+    lines.push('', `After updating the CAD source and/or assembly kinematics, re-export affected STLs under \`${state.projectDir}/stl/\` and update \`${state.projectDir}/project.html\` if assembly geometry or motion changed. Both viewer tabs will auto-reload.`);
   } else if (state.currentPath) {
     lines.push('', `After updating the CAD source and re-exporting \`${state.currentPath}\`, the viewer will auto-reload.`);
   }
@@ -363,34 +563,99 @@ function buildAgentPrompt(snapshots, imagePaths) {
   return lines.join('\n');
 }
 
+async function captureAllUnifiedSnapshots() {
+  const allSnapshots = [];
+
+  // 1. Capture clustered snapshots for every STL part that has Objects-tab annotations
+  const objectEntries = unifiedAnnotations.filter((e) => e.source === 'objects');
+  if (objectEntries.length > 0) {
+    viewer.resize();
+    annotator.resize();
+
+    const savedModelCtx = { ...annotator.modelContext };
+    const savedBookmark = viewer.hasModel() ? viewer.getCameraBookmark() : null;
+    const savedBuffer = stlBufferCache.get(savedModelCtx.key) || null;
+
+    const modelKeysInOrder = [];
+    const seenKeys = new Set();
+    for (const e of objectEntries) {
+      if (!seenKeys.has(e.item.modelKey)) {
+        seenKeys.add(e.item.modelKey);
+        modelKeysInOrder.push(e.item.modelKey);
+      }
+    }
+
+    let switchedModel = false;
+    for (const mKey of modelKeysInOrder) {
+      const sampleItem = objectEntries.find((e) => e.item.modelKey === mKey).item;
+      if (annotator.modelContext.key !== mKey) {
+        let buf = stlBufferCache.get(mKey);
+        if (!buf && sampleItem.filePath) {
+          buf = await fetchStlBuffer(sampleItem.filePath, Date.now());
+          stlBufferCache.set(mKey, buf);
+        }
+        if (buf) {
+          viewer.loadBuffer(buf, { preserveCamera: false, modelKey: mKey });
+          annotator.setModelContext({
+            key: mKey,
+            filePath: sampleItem.filePath,
+            fileName: sampleItem.fileName,
+            partLabel: sampleItem.partLabel,
+          });
+          switchedModel = true;
+        }
+      }
+      const partSnaps = annotator.captureSnapshotsForActiveModel();
+      allSnapshots.push(...partSnaps);
+    }
+
+    // Restore user's live Objects STL & camera angle seamlessly
+    if (switchedModel && savedBuffer) {
+      viewer.loadBuffer(savedBuffer, { preserveCamera: false, modelKey: savedModelCtx.key });
+      annotator.setModelContext(savedModelCtx);
+      if (savedBookmark) viewer.setCameraBookmarkImmediate(savedBookmark);
+      annotator.redrawBadges();
+    }
+  }
+
+  // 2. Capture clustered snapshots for Walkthrough-tab annotations (multi-step + multi-angle)
+  const wkEntries = unifiedAnnotations.filter((e) => e.source === 'walkthrough');
+  if (wkEntries.length > 0) {
+    pushDisplayNumbersToWalkthrough();
+    const wkCaptured = await walkthrough.captureSnapshots();
+    allSnapshots.push(...(wkCaptured.snapshots || []));
+  }
+
+  return allSnapshots;
+}
+
 async function submitAnnotations() {
-  if (state.submitting) return;
-  const items = annotator.getItems();
-  if (!items.length) return;
+  if (state.submitting || !unifiedAnnotations.length) return;
 
   state.submitting = true;
   updateSubmitButton();
 
   try {
-    const snapshots = annotator.captureMultiAngleSnapshots();
+    const snapshots = await captureAllUnifiedSnapshots();
+    const sentCount = unifiedAnnotations.length;
+    const viewCount = snapshots.length;
+
     const saved = await saveAnnotationSnapshots({
       images: snapshots.map((s) => ({
         imageDataUrl: s.imageDataUrl,
-        viewLabel: s.viewInfo.viewLabel,
+        viewLabel: s.viewLabel,
       })),
-      stlPath: state.currentPath || state.currentName,
+      stlPath: state.projectDir || state.currentPath || state.currentName || 'project',
       conversationId: currentConversationId(),
     });
 
-    const prompt = buildAgentPrompt(snapshots, saved.imagePaths || [saved.imagePath]);
+    const prompt = buildUnifiedAgentPrompt(snapshots, saved.imagePaths || [saved.imagePath]);
 
     try {
       await sendMessageToAgent(prompt);
-      const count = items.length;
-      const views = snapshots.length;
       $('general-note').value = '';
-      annotator.clear();
-      showToast(`Sent ${count} note${count > 1 ? 's' : ''} (${views} view${views > 1 ? 's' : ''}) to Antigravity`);
+      clearAllAnnotations();
+      showToast(`Sent ${sentCount} note${sentCount > 1 ? 's' : ''} (${viewCount} view${viewCount > 1 ? 's' : ''}) to Antigravity`);
     } catch (sendErr) {
       try {
         await navigator.clipboard.writeText(prompt);
@@ -400,7 +665,7 @@ async function submitAnnotations() {
       }
     }
   } catch (err) {
-    showToast(`Failed to save snapshots: ${err.message}`);
+    showToast(`Failed to capture snapshots: ${err.message}`);
   } finally {
     state.submitting = false;
     updateSubmitButton();
@@ -408,20 +673,29 @@ async function submitAnnotations() {
 }
 
 // ---------------------------------------------------------------------------
-// Objects Tab: Part Loading
+// Objects Tab: Part Loading (preserves all annotations across STL switches!)
 // ---------------------------------------------------------------------------
 async function loadFromServer(fileEntry, preserveCamera = false) {
   try {
-    const switchingFile = state.currentPath && state.currentPath !== fileEntry.path;
-    if (switchingFile) annotator.clear();
+    const modelKey = fileEntry.path;
+    let buf = !preserveCamera ? stlBufferCache.get(modelKey) : null;
+    if (!buf) {
+      buf = await fetchStlBuffer(fileEntry.path, fileEntry.mtimeMs);
+      stlBufferCache.set(modelKey, buf);
+    }
 
-    const buf = await fetchStlBuffer(fileEntry.path, fileEntry.mtimeMs);
-    viewer.loadBuffer(buf, { preserveCamera });
+    viewer.loadBuffer(buf, { preserveCamera, modelKey });
+    annotator.setModelContext({
+      key: modelKey,
+      filePath: fileEntry.path,
+      fileName: fileEntry.name,
+      partLabel: formatPartLabel(fileEntry.name),
+    });
+
     state.localMode = false;
     state.currentPath = fileEntry.path;
     state.currentName = fileEntry.name;
     state.currentMtime = fileEntry.mtimeMs || 0;
-    syncDockVisibility();
     updateHudForTab();
     if (preserveCamera) showToast(`Reloaded ${fileEntry.name}`);
   } catch (err) {
@@ -431,15 +705,23 @@ async function loadFromServer(fileEntry, preserveCamera = false) {
 
 async function loadLocalFile(file) {
   try {
-    annotator.clear();
     const buf = await file.arrayBuffer();
-    viewer.loadBuffer(buf, { preserveCamera: false });
+    const modelKey = `local:${file.name}`;
+    stlBufferCache.set(modelKey, buf);
+
+    viewer.loadBuffer(buf, { preserveCamera: false, modelKey });
+    annotator.setModelContext({
+      key: modelKey,
+      filePath: '',
+      fileName: file.name,
+      partLabel: formatPartLabel(file.name),
+    });
+
     state.localMode = true;
     state.currentPath = '';
     state.currentName = file.name;
     state.currentMtime = 0;
     state.tab = 'objects';
-    syncDockVisibility();
     updateHudForTab();
     showToast(`Opened ${file.name}`);
   } catch (err) {
@@ -466,11 +748,21 @@ async function pollProject() {
     state.etag = data.etag || '';
 
     const prevFiles = state.files;
+    const prevMtimeByPath = new Map(prevFiles.map((f) => [f.path, f.mtimeMs]));
+
     state.projectDir = data.projectDir || '';
     state.projectName = data.projectName || '';
     state.hasWalkthrough = Boolean(data.hasWalkthrough);
     state.walkthroughMtime = data.walkthroughMtime || 0;
     state.files = data.files || [];
+
+    // Invalidate buffer cache for any STL whose mtime changed on disk
+    for (const f of state.files) {
+      const oldMtime = prevMtimeByPath.get(f.path);
+      if (oldMtime !== undefined && oldMtime !== f.mtimeMs) {
+        stlBufferCache.delete(f.path);
+      }
+    }
 
     if (state.firstPoll) {
       state.firstPoll = false;
@@ -481,22 +773,23 @@ async function pollProject() {
         const target = (requestedFile && state.files.find((f) => f.path === requestedFile)) || state.files[0];
         if (target) await loadFromServer(target, false);
       }
-      updateHudForTab();
-      if (state.tab === 'walkthrough' && state.hasWalkthrough && state.projectDir) {
+      if (state.hasWalkthrough && state.projectDir) {
         const sig = `${state.walkthroughMtime}:${state.files.map((f) => f.mtimeMs).join(',')}`;
         await walkthrough.load(state.projectDir, sig);
       }
+      updateHudForTab();
       return;
     }
 
     updateHudForTab();
 
-    if (state.tab === 'walkthrough' && state.hasWalkthrough && state.projectDir) {
+    // Pause destructive reloads while user has unsent annotations queued up
+    if (unifiedAnnotations.length > 0) return;
+
+    if (state.hasWalkthrough && state.projectDir) {
       const sig = `${state.walkthroughMtime}:${state.files.map((f) => f.mtimeMs).join(',')}`;
       await walkthrough.load(state.projectDir, sig);
     }
-
-    if (annotator.getItems().length > 0) return;
 
     if (state.currentPath) {
       const cur = state.files.find((f) => f.path === state.currentPath);
@@ -545,8 +838,8 @@ $('btn-toggle-parts').addEventListener('click', () => {
 
 $('btn-config-menu').addEventListener('click', () => setConfigMenuOpen(!state.menuOpen));
 
-$('btn-undo').addEventListener('click', () => annotator.undo());
-$('btn-clear-marks').addEventListener('click', () => annotator.clear());
+$('btn-undo').addEventListener('click', () => undoLastAnnotation());
+$('btn-clear-marks').addEventListener('click', () => clearAllAnnotations());
 $('btn-submit-comments').addEventListener('click', () => submitAnnotations());
 
 $('general-note').addEventListener('keydown', (e) => {
@@ -559,7 +852,9 @@ $('general-note').addEventListener('keydown', (e) => {
 document.querySelectorAll('[data-draw-color]').forEach((btn) => {
   btn.addEventListener('click', () => {
     document.querySelectorAll('[data-draw-color]').forEach((b) => b.classList.toggle('active', b === btn));
-    annotator.setColor(btn.dataset.drawColor);
+    state.drawColor = btn.dataset.drawColor;
+    annotator.setColor(state.drawColor);
+    walkthrough.sendAnnotCommand({ action: 'setColor', color: state.drawColor });
   });
 });
 

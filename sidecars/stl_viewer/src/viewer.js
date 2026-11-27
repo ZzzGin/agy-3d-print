@@ -238,6 +238,8 @@ export class StlViewer {
 
     this.annotationsGroup = new THREE.Group();
     this.scene.add(this.annotationsGroup);
+    this.activeModelKey = '__default__';
+    this.fileAnnotationGroups = new Map();
 
     this.plateGroup = new THREE.Group();
     this.scene.add(this.plateGroup);
@@ -335,10 +337,34 @@ export class StlViewer {
     };
   }
 
+  setActiveModelKey(key) {
+    const k = key || '__default__';
+    this.activeModelKey = k;
+    if (!this.fileAnnotationGroups.has(k)) {
+      const g = new THREE.Group();
+      this.annotationsGroup.add(g);
+      this.fileAnnotationGroups.set(k, g);
+    }
+    for (const [gk, grp] of this.fileAnnotationGroups.entries()) {
+      grp.visible = gk === k;
+    }
+  }
+
+  _getGroupForModelKey(key) {
+    const k = key || this.activeModelKey || '__default__';
+    if (!this.fileAnnotationGroups.has(k)) {
+      const g = new THREE.Group();
+      g.visible = k === this.activeModelKey;
+      this.annotationsGroup.add(g);
+      this.fileAnnotationGroups.set(k, g);
+    }
+    return this.fileAnnotationGroups.get(k);
+  }
+
   /**
    * Build a glowing 3D surface tube ribbon along sampled surface points.
    */
-  createSurfaceStrokeObject(samples, colorHex) {
+  createSurfaceStrokeObject(samples, colorHex, modelKey = '') {
     if (!samples || samples.length < 2) return null;
     const lift = Math.min(0.42, Math.max(0.08, this.modelRadius * 0.0045));
     const tubeRadius = Math.min(0.8, Math.max(0.16, this.modelRadius * 0.01));
@@ -368,14 +394,14 @@ export class StlViewer {
     endCap.position.copy(pts[pts.length - 1]);
     group.add(startCap, endCap);
 
-    this.annotationsGroup.add(group);
+    this._getGroupForModelKey(modelKey).add(group);
     return group;
   }
 
   /**
    * Build a glowing 3D surface pin + contact ring anchored to a surface hit.
    */
-  createSurfacePinObject(sample, colorHex) {
+  createSurfacePinObject(sample, colorHex, modelKey = '') {
     const r = Math.min(1.5, Math.max(0.32, this.modelRadius * 0.02));
     const lift = Math.min(0.35, Math.max(0.06, this.modelRadius * 0.004));
 
@@ -395,13 +421,13 @@ export class StlViewer {
     sphereMesh.position.copy(sample.worldPoint).addScaledVector(sample.worldNormal, r * 0.65);
     group.add(sphereMesh);
 
-    this.annotationsGroup.add(group);
+    this._getGroupForModelKey(modelKey).add(group);
     return group;
   }
 
   removeAnnotationObject(obj) {
     if (!obj) return;
-    this.annotationsGroup.remove(obj);
+    if (obj.parent) obj.parent.remove(obj);
     const mats = new Set();
     const geos = new Set();
     obj.traverse((child) => {
@@ -413,9 +439,14 @@ export class StlViewer {
   }
 
   clearAnnotationObjects() {
-    while (this.annotationsGroup.children.length > 0) {
-      this.removeAnnotationObject(this.annotationsGroup.children[0]);
+    for (const grp of this.fileAnnotationGroups.values()) {
+      while (grp.children.length > 0) {
+        this.removeAnnotationObject(grp.children[0]);
+      }
+      this.annotationsGroup.remove(grp);
     }
+    this.fileAnnotationGroups.clear();
+    this.setActiveModelKey(this.activeModelKey);
   }
 
   /**
@@ -596,7 +627,8 @@ export class StlViewer {
     this.flyToBookmark({ position: endPos, target: c.clone() }, 340);
   }
 
-  loadBuffer(arrayBuffer, { preserveCamera = false } = {}) {
+  loadBuffer(arrayBuffer, { preserveCamera = false, modelKey = '' } = {}) {
+    if (modelKey) this.setActiveModelKey(modelKey);
     const geometry = this.loader.parse(arrayBuffer);
 
     if (this.currentMesh) {

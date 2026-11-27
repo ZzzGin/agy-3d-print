@@ -115,11 +115,16 @@ const BOOTSTRAP_BRIDGE = `
 `;
 
 export class WalkthroughHost {
-  constructor(iframeEl, { onStateChange } = {}) {
+  constructor(iframeEl, { onStateChange, onAnnotationAdded, onAnnotationSelect, onWalkthroughReset } = {}) {
     this.iframe = iframeEl;
     this.onStateChange = onStateChange || (() => {});
+    this.onAnnotationAdded = onAnnotationAdded || (() => {});
+    this.onAnnotationSelect = onAnnotationSelect || (() => {});
+    this.onWalkthroughReset = onWalkthroughReset || (() => {});
     this.projectDir = '';
     this.loadedSignature = '';
+    this._nextSnapId = 1;
+    this._pendingSnaps = new Map();
 
     window.addEventListener('message', (e) => this._onMessage(e));
     this.iframe.addEventListener('load', () => {
@@ -141,6 +146,30 @@ export class WalkthroughHost {
     } catch {}
   }
 
+  sendAnnotCommand(cmd) {
+    try {
+      this.iframe.contentWindow?.postMessage({ type: 'AGY_WK_ANNOT_CMD', ...cmd }, '*');
+    } catch {}
+  }
+
+  captureSnapshots() {
+    return new Promise((resolve, reject) => {
+      if (!this.iframe.contentWindow) {
+        reject(new Error('Walkthrough frame is not ready'));
+        return;
+      }
+      const snapReqId = this._nextSnapId++;
+      const timer = setTimeout(() => {
+        if (this._pendingSnaps.has(snapReqId)) {
+          this._pendingSnaps.delete(snapReqId);
+          reject(new Error('Timed out capturing walkthrough snapshots'));
+        }
+      }, 8000);
+      this._pendingSnaps.set(snapReqId, { resolve, reject, timer });
+      this.iframe.contentWindow.postMessage({ type: 'AGY_WK_ANNOT_CMD', action: 'captureSnapshots', snapReqId }, '*');
+    });
+  }
+
   async _onMessage(e) {
     if (!this.iframe.contentWindow || e.source !== this.iframe.contentWindow) return;
     const d = e.data;
@@ -148,6 +177,27 @@ export class WalkthroughHost {
 
     if (d.type === 'AGY_WALKTHROUGH_STATE') {
       this.onStateChange({ autoCam: Boolean(d.autoCam), xray: Boolean(d.xray) });
+      return;
+    }
+
+    if (d.type === 'AGY_WK_ANNOT_ADDED') {
+      if (d.item) this.onAnnotationAdded(d.item);
+      return;
+    }
+
+    if (d.type === 'AGY_WK_ANNOT_SELECT') {
+      if (d.uid) this.onAnnotationSelect(d.uid);
+      return;
+    }
+
+    if (d.type === 'AGY_WK_SNAPSHOTS_RESULT') {
+      const pending = this._pendingSnaps.get(d.snapReqId);
+      if (pending) {
+        clearTimeout(pending.timer);
+        this._pendingSnaps.delete(d.snapReqId);
+        if (d.error) pending.reject(new Error(d.error));
+        else pending.resolve({ snapshots: d.snapshots || [], items: d.items || [] });
+      }
       return;
     }
 
@@ -180,6 +230,7 @@ export class WalkthroughHost {
 
     this.projectDir = projectDir;
     this.loadedSignature = signature;
+    this.onWalkthroughReset();
 
     const theme = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
     const tokens = collectHostThemeTokens();
@@ -215,6 +266,7 @@ export class WalkthroughHost {
   clear() {
     this.projectDir = '';
     this.loadedSignature = '';
+    this.onWalkthroughReset();
     this.iframe.removeAttribute('srcdoc');
   }
 }

@@ -18,14 +18,15 @@
         // { id: 'base', label: '01 Base', file: 'stl/01_base.stl', color: '#3b82f6' },
       ],
 
-      // 2. Ordered assembly / functional / disassembly steps (t scrubs continuously from 0 to steps.length - 1)
+      // 2. Ordered assembly / functional / disassembly steps (t scrubs continuously from 0 to steps.length - 1).
+      //    Rendered automatically in the Top-Left Step Info Card by /sdk-walkthrough.js — keep title & desc concise!
+      //    Do NOT add custom HTML/CSS step overlays or floating 3D callout labels.
       steps: [
         {
           phase: 'Overview',
           title: 'Assembled Functional State',
           desc: 'All printed parts assembled in their operating position.',
           cam: { yaw: 0.65, pitch: 0.45, dist: 150, target: [0, 20, 0] },
-          callout: { pos: [0, 30, 0], text: 'Assembled Fit' },
           highlights: [],
         },
       ],

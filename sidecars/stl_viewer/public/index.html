@@ -36,35 +36,10 @@
         <div class="hint-row"><kbd>Double-click</kbd><span>Pin on surface</span></div>
         <div class="hint-row"><kbd>Shift + Drag</kbd><span>Draw 3D ink</span></div>
       </div>
-
-      <!-- Floating 3D Spatial Comments Dock -->
-      <section id="comments-drawer" class="comments-dock hidden" aria-label="3D spatial annotations">
-        <div class="dock-header">
-          <div class="dock-title-group">
-            <span id="dock-count" class="dock-title">3D Annotations</span>
-            <div class="color-group" role="group" aria-label="Ink color">
-              <button type="button" class="color-swatch active" data-draw-color="#ef4444" style="--swatch:#ef4444" title="Red ink"></button>
-              <button type="button" class="color-swatch" data-draw-color="#f59e0b" style="--swatch:#f59e0b" title="Amber ink"></button>
-              <button type="button" class="color-swatch" data-draw-color="#22d3ee" style="--swatch:#22d3ee" title="Cyan ink"></button>
-            </div>
-          </div>
-          <div class="dock-actions">
-            <button type="button" id="btn-undo" class="capsule-action" title="Undo last annotation">Undo</button>
-            <button type="button" id="btn-clear-marks" class="capsule-action muted" title="Clear all annotations">Clear</button>
-          </div>
-        </div>
-
-        <div id="comments-list" class="comments-list"></div>
-
-        <div class="comments-footer">
-          <input id="general-note" class="general-note" type="text" placeholder="Overall instructions (optional)…">
-          <button id="btn-submit-comments" class="submit-btn" type="button">Send to Agent</button>
-        </div>
-      </section>
     </div>
 
     <!-- TAB 2: Project Assembly & Functional Walkthrough (/3d-output/project.html) -->
-    <div id="walkthrough-pane" class="pane-layer hidden">
+    <div id="walkthrough-pane" class="pane-layer pane-inactive">
       <iframe
         id="walkthrough-frame"
         class="walkthrough-frame"
@@ -182,6 +157,31 @@
         </div>
       </div>
     </header>
+
+    <!-- Shared Floating 3D Spatial Comments Dock (Objects & Walkthrough tabs) -->
+    <section id="comments-drawer" class="comments-dock hidden" aria-label="3D spatial annotations">
+      <div class="dock-header">
+        <div class="dock-title-group">
+          <span id="dock-count" class="dock-title">3D Annotations</span>
+          <div class="color-group" role="group" aria-label="Ink color">
+            <button type="button" class="color-swatch active" data-draw-color="#ef4444" style="--swatch:#ef4444" title="Red ink"></button>
+            <button type="button" class="color-swatch" data-draw-color="#f59e0b" style="--swatch:#f59e0b" title="Amber ink"></button>
+            <button type="button" class="color-swatch" data-draw-color="#22d3ee" style="--swatch:#22d3ee" title="Cyan ink"></button>
+          </div>
+        </div>
+        <div class="dock-actions">
+          <button type="button" id="btn-undo" class="capsule-action" title="Undo last annotation">Undo</button>
+          <button type="button" id="btn-clear-marks" class="capsule-action muted" title="Clear all annotations">Clear</button>
+        </div>
+      </div>
+
+      <div id="comments-list" class="comments-list"></div>
+
+      <div class="comments-footer">
+        <input id="general-note" class="general-note" type="text" placeholder="Overall instructions (optional)…">
+        <button id="btn-submit-comments" class="submit-btn" type="button">Send to Agent</button>
+      </div>
+    </section>
 
     <!-- Initial empty state -->
     <div id="empty-state" class="empty-state">

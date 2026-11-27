@@ -2,11 +2,13 @@
  * Antigravity 3D Printing Project — Declarative Walkthrough Engine (/sdk-walkthrough.js).
  *
  * Features:
- * - Minimalist centered vertical pill scrubber (no text clutter, no arrows, no play button,
- *   clean step dots + hover tooltip + drag/scroll scrubbing)
+ * - Minimalist centered vertical pill scrubber (step dots + hover tooltip + drag/scroll scrubbing)
  * - Aspect-aware camera framing pullback so the assembly sits comfortably in the viewport
- * - Vertical scrollable parts list & bottom-right gesture hints
- * - Full Antigravity Day/Night & font-size token sync
+ * - Unified right vertical scrollable parts list & bottom-right gesture hints
+ * - Zero-mode 3D Spatial Annotations (identical to Objects tab, plus kinematic part tracking):
+ *   Double-click to drop a 3D surface pin, Shift+Drag to paint 3D surface ink tubes,
+ *   projected #1..#N Retina badges with occlusion ghosting, step+camera fly-to bookmarks,
+ *   and automatic multi-step / multi-angle composite PNG snapshot capture.
  */
 (function () {
   const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
@@ -14,7 +16,6 @@
   const smooth01 = (x) => { const t = clamp(x, 0, 1); return t * t * (3 - 2 * t); };
   const utils = { clamp, lerp, smooth01 };
 
-  // Pull camera back comfortably so floating UI never crowds the assembly
   const BASE_ZOOM_OUT = 1.48;
 
   function el(tag, className, text) {
@@ -22,6 +23,15 @@
     if (className) node.className = className;
     if (text !== undefined) node.textContent = text;
     return node;
+  }
+
+  function humanizeKey(raw) {
+    const clean = String(raw || '').replace(/^_+/, '').replace(/^\d+[\s._-]*/, '');
+    const words = clean.split(/[_\s-]+/).filter(Boolean);
+    if (!words.length) return String(raw || 'Object');
+    return words
+      .map((w) => (w.length <= 2 && /^[a-z0-9]+$/i.test(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)))
+      .join(' ');
   }
 
   window.initProjectWalkthrough = async function initProjectWalkthrough(spec) {
@@ -36,16 +46,51 @@
           title: spec?.title || 'Assembled Project',
           desc: 'Scroll up and down to inspect the assembly.',
           cam: { yaw: 0.65, pitch: 0.45, dist: 190, target: [0, 20, 0] },
-          callout: { pos: [0, 30, 0], text: 'Ready' },
           highlights: [],
         }];
 
     document.body.textContent = '';
     const stage = el('div', 'wk-stage');
     const canvas = el('canvas', 'wk-canvas');
-    const calloutEl = el('div', 'wk-callout', 'Loading…');
+    const badgeCanvas = el('canvas', 'wk-annotate-canvas');
+    const badgeCtx = badgeCanvas.getContext('2d');
 
-    // 1. Minimalist centered vertical scrubber pill (no text/arrows/play button)
+    // 1. Left column: Top-Left Step Info Card + Vertical Timeline Scrubber Pill
+    const leftRail = el('div', 'wk-left-rail');
+
+    const stepCard = el('section', 'wk-step-card');
+    const stepMeta = el('button', 'wk-step-meta');
+    stepMeta.type = 'button';
+    stepMeta.setAttribute('aria-expanded', 'true');
+    stepMeta.title = 'Click to toggle step details';
+    const phaseEl = el('span', 'wk-phase', 'OVERVIEW');
+    const stepMetaRight = el('span', 'wk-step-meta-right');
+    const stepNumEl = el('span', 'wk-step-num', '0 / 0');
+    const stepChevron = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    stepChevron.setAttribute('class', 'wk-step-chevron');
+    stepChevron.setAttribute('width', '12');
+    stepChevron.setAttribute('height', '12');
+    stepChevron.setAttribute('viewBox', '0 0 24 24');
+    stepChevron.setAttribute('fill', 'none');
+    stepChevron.setAttribute('stroke', 'currentColor');
+    stepChevron.setAttribute('stroke-width', '2.2');
+    stepChevron.setAttribute('stroke-linecap', 'round');
+    stepChevron.setAttribute('stroke-linejoin', 'round');
+    const stepChevronPoly = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+    stepChevronPoly.setAttribute('points', '6 9 12 15 18 9');
+    stepChevron.appendChild(stepChevronPoly);
+    stepMetaRight.append(stepNumEl, stepChevron);
+    stepMeta.append(phaseEl, stepMetaRight);
+
+    const stepTitleEl = el('h3', 'wk-step-title', 'Loading 3D parts…');
+    const stepDescEl = el('p', 'wk-step-desc', 'Reading STL meshes from 3d-output/stl/…');
+    stepCard.append(stepMeta, stepTitleEl, stepDescEl);
+
+    stepMeta.addEventListener('click', () => {
+      const collapsed = stepCard.classList.toggle('wk-step-collapsed');
+      stepMeta.setAttribute('aria-expanded', String(!collapsed));
+    });
+
     const scrubber = el('aside', 'wk-scrubber');
     scrubber.setAttribute('aria-label', 'Step timeline');
     const track = el('div', 'wk-scrubber-track');
@@ -55,6 +100,8 @@
     track.append(trackFill, trackThumb, tipEl);
     scrubber.appendChild(track);
     if (steps.length <= 1) scrubber.classList.add('hidden');
+
+    leftRail.append(stepCard, scrubber);
 
     // 2. Unified right vertical scrollable parts list (matches Objects tab)
     const partsPanel = el('aside', 'wk-parts-panel');
@@ -86,23 +133,15 @@
       partsHeader.setAttribute('aria-expanded', String(!collapsed));
     });
 
-    // 3. Bottom-center step caption card
-    const stepCard = el('section', 'wk-step-card');
-    const stepMeta = el('div', 'wk-step-meta');
-    const phaseEl = el('span', 'wk-phase', 'OVERVIEW');
-    const stepNumEl = el('span', 'wk-step-num', '0 / 0');
-    stepMeta.append(phaseEl, stepNumEl);
-    const stepTitleEl = el('h3', 'wk-step-title', 'Loading 3D parts…');
-    const stepDescEl = el('p', 'wk-step-desc', 'Reading STL meshes from 3d-output/stl/…');
-    stepCard.append(stepMeta, stepTitleEl, stepDescEl);
-
-    // 4. Bottom-right vertical gesture hint card
+    // 3. Bottom-right vertical gesture hint card (unified with Objects tab)
     const hint = el('div', 'wk-hint');
     const hints = [
       ['Scroll', 'Scrub steps'],
       ['Drag', 'Rotate view'],
       ['Ctrl / Cmd + Drag', 'Pan view'],
       ['Ctrl / Cmd + Scroll', 'Zoom in / out'],
+      ['Double-click', 'Pin on surface'],
+      ['Shift + Drag', 'Draw 3D ink'],
     ];
     for (const [k, label] of hints) {
       const row = el('div', 'wk-hint-row');
@@ -110,13 +149,18 @@
       hint.appendChild(row);
     }
 
-    stage.append(canvas, calloutEl, scrubber, partsPanel, stepCard, hint);
+    stage.append(canvas, badgeCanvas, leftRail, partsPanel, hint);
     document.body.appendChild(stage);
 
-    // Three.js scene setup
+    // Three.js scene setup (preserveDrawingBuffer for crisp multi-angle snapshot capture)
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 8000);
-    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    const renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      alpha: true,
+      preserveDrawingBuffer: true,
+    });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.06;
@@ -135,13 +179,19 @@
     // Load printable STL parts + populate vertical parts list
     const meshesById = {};
     const partBtnsById = {};
+    const meshMeta = new Map();
     let pinnedHighlightId = '';
+    let maxPartRadius = 0;
 
     for (let pIdx = 0; pIdx < parts.length; pIdx++) {
       const part = parts[pIdx];
       const geom = await window.loadProjectSTL(part.file);
       geom.rotateX(-Math.PI / 2);
       geom.computeVertexNormals();
+      geom.computeBoundingSphere();
+      if (geom.boundingSphere) {
+        maxPartRadius = Math.max(maxPartRadius, geom.boundingSphere.radius || 0);
+      }
 
       const mat = new THREE.MeshPhysicalMaterial({
         color: new THREE.Color(part.color || '#3b82f6'),
@@ -156,9 +206,16 @@
       scene.add(mesh);
       meshesById[part.id] = mesh;
 
+      const cleanName = String(part.label || part.id || '').replace(/^\d+[\s._·-]*/, '').trim() || part.label || part.id;
+      meshMeta.set(mesh, {
+        isPart: true,
+        partId: part.id,
+        partLabel: cleanName,
+        partFile: part.file || '',
+      });
+
       const btn = el('button', 'wk-part-item');
       btn.type = 'button';
-      const cleanName = String(part.label || part.id || '').replace(/^\d+[\s._·-]*/, '').trim() || part.label || part.id;
       btn.title = cleanName;
       const idxSpan = el('span', 'wk-part-idx', String(pIdx + 1).padStart(2, '0'));
       const nameSpan = el('span', 'wk-part-name', cleanName);
@@ -176,6 +233,31 @@
     if (typeof spec?.buildReferenceObjects === 'function') {
       spec.buildReferenceObjects(scene, meshesById, THREE);
     }
+
+    // Collect all pickable meshes (parts + reference objects) before adding annotationsGroup
+    const meshKeyLookup = new Map();
+    for (const [k, m] of Object.entries(meshesById)) {
+      if (m) meshKeyLookup.set(m, k);
+    }
+    const pickableMeshes = [];
+    scene.traverse((obj) => {
+      if (!obj.isMesh) return;
+      pickableMeshes.push(obj);
+      if (!meshMeta.has(obj)) {
+        const key = meshKeyLookup.get(obj) || obj.name || 'reference';
+        meshMeta.set(obj, {
+          isPart: false,
+          partId: key,
+          partLabel: `${humanizeKey(key)} (ref)`,
+          partFile: '',
+        });
+      }
+    });
+
+    const assemblyRadius = clamp(maxPartRadius * 1.25 || 55, 16, 260);
+    const annotationsGroup = new THREE.Group();
+    scene.add(annotationsGroup);
+    const raycaster = new THREE.Raycaster();
 
     // Build clean step dots along the vertical scrubber track
     const maxT = Math.max(1, steps.length - 1);
@@ -195,7 +277,6 @@
 
     function aspectPullback() {
       const aspect = Math.max(0.45, camera.aspect || 1);
-      // Automatically pull back further in narrow side panes so horizontal framing stays airy
       return aspect < 1 ? BASE_ZOOM_OUT / Math.pow(aspect, 0.62) : BASE_ZOOM_OUT;
     }
 
@@ -225,6 +306,36 @@
       target: camState.target.clone(),
     };
 
+    function applyCameraFromSpherical(cs) {
+      const cosP = Math.cos(cs.pitch);
+      camera.position.set(
+        cs.target.x + Math.sin(cs.yaw) * cosP * cs.dist,
+        cs.target.y + Math.sin(cs.pitch) * cs.dist,
+        cs.target.z + Math.cos(cs.yaw) * cosP * cs.dist,
+      );
+      camera.lookAt(cs.target);
+    }
+
+    function getCameraViewInfo() {
+      const dirWorld = camera.position.clone().sub(camState.target).normalize();
+      const dir = { x: dirWorld.x, y: -dirWorld.z, z: dirWorld.y };
+      const labels = [];
+      if (dir.z > 0.45) labels.push('Top');
+      else if (dir.z < -0.45) labels.push('Bottom');
+      if (dir.y < -0.35) labels.push('Front');
+      else if (dir.y > 0.35) labels.push('Back');
+      if (dir.x > 0.35) labels.push('Right');
+      else if (dir.x < -0.35) labels.push('Left');
+      return {
+        viewLabel: labels.length ? labels.join('-') : 'Iso',
+        direction: {
+          x: Number(dir.x.toFixed(2)),
+          y: Number(dir.y.toFixed(2)),
+          z: Number(dir.z.toFixed(2)),
+        },
+      };
+    }
+
     function notifyParentConfig() {
       try {
         window.parent?.postMessage({
@@ -240,6 +351,551 @@
       state.targetT = clamp(idx, 0, steps.length - 1);
     }
 
+    // -------------------------------------------------------------------------
+    // 3D Spatial Annotations (kinematically attached to hit meshes, uid-synced)
+    // -------------------------------------------------------------------------
+    let nextWkUid = 1;
+    let drawColor = '#ef4444';
+    let selectedAnnotUid = '';
+    let badgeDpr = 1;
+    let shiftDown = false;
+    let activeStroke = null;
+    const annotItems = [];
+    let screenBadges = [];
+
+    function makeAnnotMaterial(colorHex) {
+      const c = new THREE.Color(colorHex);
+      return new THREE.MeshStandardMaterial({
+        color: c,
+        emissive: c,
+        emissiveIntensity: 0.55,
+        roughness: 0.28,
+        metalness: 0.05,
+        side: THREE.DoubleSide,
+      });
+    }
+
+    function localToRawStl(pt) {
+      return { x: pt.x, y: -pt.z, z: pt.y };
+    }
+
+    function pickSurface(localX, localY) {
+      const w = stage.clientWidth || 1;
+      const h = stage.clientHeight || 1;
+      scene.updateMatrixWorld(true);
+      const activeTargets = pickableMeshes.filter((m) => m.visible && (m.material?.opacity ?? 1) >= 0.05);
+      if (!activeTargets.length) return null;
+
+      const ndc = new THREE.Vector2((localX / w) * 2 - 1, -(localY / h) * 2 + 1);
+      raycaster.setFromCamera(ndc, camera);
+      raycaster.far = Infinity;
+      const hits = raycaster.intersectObjects(activeTargets, false);
+      if (!hits.length) return null;
+
+      // Prefer solid printable parts behind translucent X-Ray / ghost reference meshes
+      const hit = hits.find(( item ) => (item.object.material?.opacity ?? 1) >= 0.45) || hits[0];
+      const mesh = hit.object;
+      const worldPoint = hit.point.clone();
+
+      const normalMat = new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld);
+      const rawWorldNormal = hit.face
+        ? hit.face.normal.clone().applyMatrix3(normalMat).normalize()
+        : new THREE.Vector3(0, 1, 0);
+      const toCam = camera.position.clone().sub(worldPoint).normalize();
+      const worldNormal = rawWorldNormal.dot(toCam) < 0 ? rawWorldNormal.clone().negate() : rawWorldNormal;
+
+      const localPoint = mesh.worldToLocal(worldPoint.clone());
+      const invMat = mesh.matrixWorld.clone().invert();
+      const localNormal = worldNormal.clone().transformDirection(invMat);
+
+      const meta = meshMeta.get(mesh) || { isPart: false, partId: 'part', partLabel: 'Part', partFile: '' };
+
+      return {
+        mesh,
+        meta,
+        worldPoint,
+        worldNormal,
+        localPoint,
+        localNormal,
+        rawPoint: localToRawStl(localPoint),
+        rawNormal: localToRawStl(localNormal),
+      };
+    }
+
+    function createMeshWrapper(targetMesh) {
+      const wrapper = new THREE.Group();
+      wrapper.matrixAutoUpdate = false;
+      wrapper.matrix.copy(targetMesh.matrixWorld);
+      wrapper.matrixWorldNeedsUpdate = true;
+      wrapper.userData.targetMesh = targetMesh;
+      annotationsGroup.add(wrapper);
+      return wrapper;
+    }
+
+    function createPinObject(sample, colorHex) {
+      const r = Math.min(1.5, Math.max(0.35, assemblyRadius * 0.022));
+      const lift = Math.min(0.35, Math.max(0.06, assemblyRadius * 0.004));
+      const wrapper = createMeshWrapper(sample.mesh);
+      const mat = makeAnnotMaterial(colorHex);
+
+      const ringGeo = new THREE.RingGeometry(r * 0.95, r * 1.5, 24);
+      const ringMesh = new THREE.Mesh(ringGeo, mat);
+      ringMesh.position.copy(sample.localPoint).addScaledVector(sample.localNormal, lift);
+      ringMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), sample.localNormal);
+      wrapper.add(ringMesh);
+
+      const sphereGeo = new THREE.SphereGeometry(r * 0.72, 18, 18);
+      const sphereMesh = new THREE.Mesh(sphereGeo, mat);
+      sphereMesh.position.copy(sample.localPoint).addScaledVector(sample.localNormal, r * 0.65);
+      wrapper.add(sphereMesh);
+
+      return wrapper;
+    }
+
+    function createStrokeObject(samples, colorHex) {
+      if (!samples || samples.length < 2) return null;
+      const targetMesh = samples[0].mesh;
+      targetMesh.updateMatrixWorld(true);
+      const lift = Math.min(0.42, Math.max(0.08, assemblyRadius * 0.0045));
+      const tubeRadius = Math.min(0.8, Math.max(0.18, assemblyRadius * 0.011));
+
+      const pts = [];
+      for (const s of samples) {
+        const liftedWorld = s.worldPoint.clone().addScaledVector(s.worldNormal, lift);
+        const localPt = targetMesh.worldToLocal(liftedWorld);
+        if (!pts.length || pts[pts.length - 1].distanceToSquared(localPt) > 1e-4) {
+          pts.push(localPt);
+        }
+      }
+      if (pts.length < 2) return null;
+
+      const wrapper = createMeshWrapper(targetMesh);
+      const mat = makeAnnotMaterial(colorHex);
+
+      const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.35);
+      const segments = Math.min(240, Math.max(16, pts.length * 3));
+      const tubeGeo = new THREE.TubeGeometry(curve, segments, tubeRadius, 8, false);
+      wrapper.add(new THREE.Mesh(tubeGeo, mat));
+
+      const capGeo = new THREE.SphereGeometry(tubeRadius, 10, 10);
+      const startCap = new THREE.Mesh(capGeo, mat);
+      startCap.position.copy(pts[0]);
+      const endCap = new THREE.Mesh(capGeo, mat);
+      endCap.position.copy(pts[pts.length - 1]);
+      wrapper.add(startCap, endCap);
+
+      return wrapper;
+    }
+
+    function removeAnnotWrapper(obj) {
+      if (!obj) return;
+      annotationsGroup.remove(obj);
+      const geos = new Set();
+      const mats = new Set();
+      obj.traverse((ch) => {
+        if (ch.geometry) geos.add(ch.geometry);
+        if (ch.material) mats.add(ch.material);
+      });
+      geos.forEach((g) => g.dispose());
+      mats.forEach((m) => m.dispose());
+    }
+
+    function syncAnnotationWrappers() {
+      for (const child of annotationsGroup.children) {
+        const tm = child.userData.targetMesh;
+        if (!tm) continue;
+        child.visible = Boolean(tm.visible && (tm.material?.opacity ?? 1) >= 0.05);
+        if (child.visible) {
+          child.matrix.copy(tm.matrixWorld);
+          child.matrixWorldNeedsUpdate = true;
+        }
+      }
+    }
+
+    function captureBookmark() {
+      applyCameraFromSpherical(camState);
+      const stepIdx = clamp(Math.round(state.smoothT), 0, steps.length - 1);
+      const viewInfo = getCameraViewInfo();
+      return {
+        yaw: camState.yaw,
+        pitch: camState.pitch,
+        dist: camState.dist,
+        target: [camState.target.x, camState.target.y, camState.target.z],
+        pos: [camera.position.x, camera.position.y, camera.position.z],
+        stepT: Number(state.smoothT.toFixed(3)),
+        stepIdx,
+        stepTitle: steps[stepIdx]?.title || `Step ${stepIdx}`,
+        xray: state.xray,
+        viewInfo,
+        badgeLabel: `Step ${stepIdx} · ${viewInfo.viewLabel}`,
+      };
+    }
+
+    function serializeItem(item) {
+      return {
+        uid: item.uid,
+        displayNum: item.displayNum,
+        kind: item.kind,
+        color: item.color,
+        comment: item.comment || '',
+        isPart: item.meta.isPart,
+        partId: item.meta.partId,
+        partLabel: item.meta.partLabel,
+        partFile: item.meta.partFile,
+        rawPoint: item.rawPoint,
+        rawNormal: item.rawNormal,
+        rawBounds: item.rawBounds,
+        worldPoint: item.worldPoint,
+        stepIdx: item.bookmark.stepIdx,
+        stepT: item.bookmark.stepT,
+        stepTitle: item.bookmark.stepTitle,
+        viewLabel: item.bookmark.badgeLabel,
+      };
+    }
+
+    function notifyItemAdded(item) {
+      stage.classList.add('has-annotations');
+      try {
+        window.parent?.postMessage({
+          type: 'AGY_WK_ANNOT_ADDED',
+          item: serializeItem(item),
+        }, '*');
+      } catch {}
+    }
+
+    function addPinItem(sample, colorHex) {
+      const wrapper = createPinObject(sample, colorHex);
+      const bookmark = captureBookmark();
+      const uid = `wk_${nextWkUid++}`;
+      const item = {
+        uid,
+        displayNum: annotItems.length + 1,
+        kind: 'pin',
+        color: colorHex,
+        wrapper,
+        targetMesh: sample.mesh,
+        meta: sample.meta,
+        localAnchor: sample.localPoint.clone(),
+        localNormal: sample.localNormal.clone(),
+        rawPoint: sample.rawPoint,
+        rawNormal: sample.rawNormal,
+        rawBounds: null,
+        worldPoint: {
+          x: Number(sample.worldPoint.x.toFixed(1)),
+          y: Number(sample.worldPoint.y.toFixed(1)),
+          z: Number(sample.worldPoint.z.toFixed(1)),
+        },
+        bookmark,
+        comment: '',
+      };
+      annotItems.push(item);
+      selectedAnnotUid = uid;
+      notifyItemAdded(item);
+    }
+
+    function addStrokeItem(samples, wrapper, colorHex) {
+      const primary = samples[0];
+      const invMat = primary.mesh.matrixWorld.clone().invert();
+      let cx = 0, cy = 0, cz = 0;
+      let minX = Infinity, minY = Infinity, minZ = Infinity;
+      let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+
+      let topSample = primary;
+      for (const s of samples) {
+        cx += s.worldPoint.x; cy += s.worldPoint.y; cz += s.worldPoint.z;
+        const lp = primary.mesh.worldToLocal(s.worldPoint.clone());
+        const rp = localToRawStl(lp);
+        minX = Math.min(minX, rp.x); maxX = Math.max(maxX, rp.x);
+        minY = Math.min(minY, rp.y); maxY = Math.max(maxY, rp.y);
+        minZ = Math.min(minZ, rp.z); maxZ = Math.max(maxZ, rp.z);
+        if (s.worldPoint.y > topSample.worldPoint.y) topSample = s;
+      }
+      cx /= samples.length; cy /= samples.length; cz /= samples.length;
+
+      const worldCentroid = new THREE.Vector3(cx, cy, cz);
+      const localCentroid = primary.mesh.worldToLocal(worldCentroid.clone());
+      const localTopAnchor = primary.mesh.worldToLocal(topSample.worldPoint.clone());
+      const localTopNormal = topSample.worldNormal.clone().transformDirection(invMat);
+      const bookmark = captureBookmark();
+      const uid = `wk_${nextWkUid++}`;
+
+      const item = {
+        uid,
+        displayNum: annotItems.length + 1,
+        kind: 'stroke',
+        color: colorHex,
+        wrapper,
+        targetMesh: primary.mesh,
+        meta: primary.meta,
+        localAnchor: localTopAnchor,
+        localNormal: localTopNormal,
+        rawPoint: localToRawStl(localCentroid),
+        rawNormal: localToRawStl(localTopNormal),
+        rawBounds: {
+          min: { x: minX, y: minY, z: minZ },
+          max: { x: maxX, y: maxY, z: maxZ },
+        },
+        worldPoint: {
+          x: Number(cx.toFixed(1)),
+          y: Number(cy.toFixed(1)),
+          z: Number(cz.toFixed(1)),
+        },
+        bookmark,
+        comment: '',
+      };
+      annotItems.push(item);
+      selectedAnnotUid = uid;
+      notifyItemAdded(item);
+    }
+
+    function focusAnnotByUid(uid) {
+      const item = annotItems.find((x) => x.uid === uid);
+      if (!item) return;
+      selectedAnnotUid = uid;
+      const bm = item.bookmark;
+      state.userOrbit = true;
+      state.targetT = bm.stepT;
+      if (bm.xray !== state.xray) {
+        state.xray = bm.xray;
+        notifyParentConfig();
+      }
+      camGoal.yaw = bm.yaw;
+      camGoal.pitch = bm.pitch;
+      camGoal.dist = bm.dist;
+      camGoal.target.set(bm.target[0], bm.target[1], bm.target[2]);
+    }
+
+    function removeAnnotByUid(uid) {
+      const idx = annotItems.findIndex((x) => x.uid === uid);
+      if (idx < 0) return;
+      const [removed] = annotItems.splice(idx, 1);
+      if (removed?.wrapper) removeAnnotWrapper(removed.wrapper);
+      if (selectedAnnotUid === uid) selectedAnnotUid = '';
+    }
+
+    function clearAllAnnotations() {
+      while (annotationsGroup.children.length > 0) {
+        removeAnnotWrapper(annotationsGroup.children[0]);
+      }
+      annotItems.length = 0;
+      selectedAnnotUid = '';
+      activeStroke = null;
+    }
+
+    function projectItemAnchor(item) {
+      const tm = item.targetMesh;
+      if (!tm || !tm.visible || (tm.material?.opacity ?? 1) < 0.05) {
+        return { visible: false, x: 0, y: 0, occluded: true };
+      }
+      const w = stage.clientWidth || 1;
+      const h = stage.clientHeight || 1;
+      const lift = Math.min(2.2, Math.max(0.45, assemblyRadius * 0.032));
+      const worldPt = item.localAnchor.clone().applyMatrix4(tm.matrixWorld);
+      const worldNrm = item.localNormal.clone().transformDirection(tm.matrixWorld);
+      const anchor = worldPt.addScaledVector(worldNrm, lift);
+
+      const ndc = anchor.clone().project(camera);
+      if (ndc.z > 1 || ndc.z < -1) {
+        return { visible: false, x: 0, y: 0, occluded: true };
+      }
+
+      const x = (ndc.x * 0.5 + 0.5) * w;
+      const y = (-ndc.y * 0.5 + 0.5) * h;
+
+      let occluded = false;
+      const opaqueMeshes = pickableMeshes.filter((m) => m.visible && (m.material?.opacity ?? 1) >= 0.45);
+      if (opaqueMeshes.length) {
+        const toAnchor = anchor.clone().sub(camera.position);
+        const dist = toAnchor.length();
+        if (dist > 1e-3) {
+          raycaster.set(camera.position, toAnchor.divideScalar(dist));
+          raycaster.far = dist;
+          const hits = raycaster.intersectObjects(opaqueMeshes, false);
+          const tol = Math.max(0.5, assemblyRadius * 0.025);
+          if (hits.length > 0 && hits[0].distance < dist - tol) {
+            occluded = true;
+          }
+          raycaster.far = Infinity;
+        }
+      }
+
+      return { visible: true, x, y, occluded };
+    }
+
+    function redrawBadges({ onlyUids = null } = {}) {
+      badgeCtx.setTransform(1, 0, 0, 1, 0, 0);
+      badgeCtx.clearRect(0, 0, badgeCanvas.width, badgeCanvas.height);
+      badgeCtx.scale(badgeDpr, badgeDpr);
+
+      if (!onlyUids) screenBadges = [];
+
+      for (const item of annotItems) {
+        if (onlyUids && !onlyUids.has(item.uid)) continue;
+        const proj = projectItemAnchor(item);
+        if (!proj.visible) continue;
+
+        if (!onlyUids) {
+          screenBadges.push({ uid: item.uid, x: proj.x, y: proj.y, occluded: proj.occluded });
+        }
+
+        const isSelected = item.uid === selectedAnnotUid && !onlyUids;
+        const r = isSelected ? 12 : 10.5;
+
+        badgeCtx.save();
+        badgeCtx.globalAlpha = proj.occluded ? 0.3 : 1.0;
+
+        if (!proj.occluded) {
+          badgeCtx.shadowColor = 'rgba(0, 0, 0, 0.48)';
+          badgeCtx.shadowBlur = 6;
+          badgeCtx.shadowOffsetY = 2;
+        }
+
+        badgeCtx.beginPath();
+        badgeCtx.arc(proj.x, proj.y, r, 0, Math.PI * 2);
+        badgeCtx.fillStyle = item.color;
+        badgeCtx.fill();
+
+        badgeCtx.shadowBlur = 0;
+        badgeCtx.shadowOffsetY = 0;
+        badgeCtx.lineWidth = isSelected ? 2.6 : 2;
+        badgeCtx.strokeStyle = '#ffffff';
+        if (proj.occluded) badgeCtx.setLineDash([3, 2]);
+        badgeCtx.stroke();
+
+        badgeCtx.setLineDash([]);
+        badgeCtx.fillStyle = '#ffffff';
+        badgeCtx.font = '700 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+        badgeCtx.textAlign = 'center';
+        badgeCtx.textBaseline = 'middle';
+        badgeCtx.fillText(String(item.displayNum || 1), proj.x, proj.y + 0.5);
+        badgeCtx.restore();
+      }
+    }
+
+    function hitTestBadge(x, y) {
+      for (let pass = 0; pass < 2; pass++) {
+        for (let i = screenBadges.length - 1; i >= 0; i--) {
+          const b = screenBadges[i];
+          if ((pass === 0 && b.occluded) || (pass === 1 && !b.occluded)) continue;
+          if (Math.hypot(x - b.x, y - b.y) <= 13) return b.uid;
+        }
+      }
+      return '';
+    }
+
+    function syncCursor(hoverBadge = false, eShift = false) {
+      if (hoverBadge) {
+        canvas.style.cursor = 'pointer';
+      } else if (shiftDown || eShift || activeStroke) {
+        canvas.style.cursor = 'crosshair';
+      } else {
+        canvas.style.cursor = '';
+      }
+    }
+
+    function compositeCurrentFrame() {
+      const out = document.createElement('canvas');
+      out.width = canvas.width;
+      out.height = canvas.height;
+      const ctx = out.getContext('2d');
+      const dark = document.documentElement.dataset.theme === 'dark';
+      const bgComputed = getComputedStyle(document.body).backgroundColor;
+      ctx.fillStyle = bgComputed && bgComputed !== 'rgba(0, 0, 0, 0)'
+        ? bgComputed
+        : (dark ? '#141618' : '#f7f7f8');
+      ctx.fillRect(0, 0, out.width, out.height);
+      ctx.drawImage(canvas, 0, 0, out.width, out.height);
+      ctx.drawImage(badgeCanvas, 0, 0, out.width, out.height);
+      return out.toDataURL('image/png');
+    }
+
+    function captureMultiAngleWalkthroughSnapshots() {
+      if (!annotItems.length) return [];
+      const clusters = [];
+      for (const item of annotItems) {
+        const bmA = item.bookmark;
+        const posA = new THREE.Vector3(...bmA.pos);
+        const tgtA = new THREE.Vector3(...bmA.target);
+        const dirA = posA.sub(tgtA);
+        const distA = dirA.length() || 1;
+        dirA.divideScalar(distA);
+
+        const match = clusters.find((c) => {
+          const bmB = c.bookmark;
+          if (bmA.xray !== bmB.xray) return false;
+          if (Math.abs(bmA.stepT - bmB.stepT) > 0.18) return false;
+          const posB = new THREE.Vector3(...bmB.pos);
+          const tgtB = new THREE.Vector3(...bmB.target);
+          const dirB = posB.sub(tgtB);
+          const distB = dirB.length() || 1;
+          dirB.divideScalar(distB);
+          const dot = dirA.dot(dirB);
+          const distRatio = Math.abs(distA - distB) / Math.max(distA, distB);
+          return dot >= 0.90 && distRatio < 0.35;
+        });
+
+        if (match) {
+          match.items.push(item);
+        } else if (clusters.length < 6) {
+          clusters.push({ bookmark: bmA, items: [item] });
+        } else {
+          clusters[clusters.length - 1].items.push(item);
+        }
+      }
+
+      const saved = {
+        smoothT: state.smoothT,
+        xray: state.xray,
+        yaw: camState.yaw,
+        pitch: camState.pitch,
+        dist: camState.dist,
+        target: camState.target.clone(),
+      };
+
+      const snapshots = [];
+      for (const cluster of clusters) {
+        const bm = cluster.bookmark;
+        if (typeof spec?.evaluateTimeline === 'function') {
+          spec.evaluateTimeline(bm.stepT, meshesById, { xray: bm.xray }, utils);
+        }
+        const tempCam = {
+          yaw: bm.yaw,
+          pitch: bm.pitch,
+          dist: bm.dist,
+          target: new THREE.Vector3(...bm.target),
+        };
+        applyCameraFromSpherical(tempCam);
+        scene.updateMatrixWorld(true);
+        syncAnnotationWrappers();
+        renderer.render(scene, camera);
+        redrawBadges({ onlyUids: new Set(cluster.items.map((x) => x.uid)) });
+
+        snapshots.push({
+          source: 'walkthrough',
+          imageDataUrl: compositeCurrentFrame(),
+          viewLabel: `Walkthrough · ${bm.badgeLabel}`,
+          stepIdx: bm.stepIdx,
+          stepT: bm.stepT,
+          stepTitle: bm.stepTitle,
+          itemUids: cluster.items.map((x) => x.uid),
+          displayNums: cluster.items.map((x) => x.displayNum),
+        });
+      }
+
+      // Restore live scene & camera state seamlessly
+      if (typeof spec?.evaluateTimeline === 'function') {
+        spec.evaluateTimeline(saved.smoothT, meshesById, { xray: saved.xray }, utils);
+      }
+      applyCameraFromSpherical(saved);
+      scene.updateMatrixWorld(true);
+      syncAnnotationWrappers();
+      renderer.render(scene, camera);
+      redrawBadges();
+
+      return snapshots;
+    }
+
+    // Listen to parent config + annotation commands
     window.addEventListener('message', (e) => {
       const d = e.data;
       if (!d || typeof d !== 'object') return;
@@ -265,6 +921,43 @@
           state.userOrbit = false;
         }
         notifyParentConfig();
+      } else if (d.type === 'AGY_WK_ANNOT_CMD') {
+        if (d.action === 'setColor' && d.color) {
+          drawColor = d.color;
+        } else if (d.action === 'setDockOpen') {
+          stage.classList.toggle('has-annotations', Boolean(d.open));
+        } else if (d.action === 'setDisplayNumbers' && d.map && typeof d.map === 'object') {
+          for (const item of annotItems) {
+            if (d.map[item.uid]) item.displayNum = d.map[item.uid];
+          }
+        } else if (d.action === 'setComment' && d.uid) {
+          const item = annotItems.find((x) => x.uid === d.uid);
+          if (item) item.comment = String(d.comment || '');
+        } else if (d.action === 'select' && d.uid !== undefined) {
+          selectedAnnotUid = d.uid || '';
+        } else if (d.action === 'focus' && d.uid) {
+          focusAnnotByUid(d.uid);
+        } else if (d.action === 'remove' && d.uid) {
+          removeAnnotByUid(d.uid);
+        } else if (d.action === 'clear') {
+          clearAllAnnotations();
+        } else if (d.action === 'captureSnapshots') {
+          try {
+            const snapshots = captureMultiAngleWalkthroughSnapshots();
+            window.parent?.postMessage({
+              type: 'AGY_WK_SNAPSHOTS_RESULT',
+              snapReqId: d.snapReqId,
+              snapshots,
+              items: annotItems.map(serializeItem),
+            }, '*');
+          } catch (err) {
+            window.parent?.postMessage({
+              type: 'AGY_WK_SNAPSHOTS_RESULT',
+              snapReqId: d.snapReqId,
+              error: err.message || 'Snapshot capture failed',
+            }, '*');
+          }
+        }
       }
     });
     notifyParentConfig();
@@ -319,19 +1012,106 @@
     scrubber.addEventListener('pointerup', endScrub);
     scrubber.addEventListener('pointercancel', endScrub);
 
-    // Canvas orbit, pan, zoom, and scroll-to-scrub
+    // Canvas 3D spatial annotation + orbit, pan, zoom, and scroll-to-scrub
+    function localPoint(e) {
+      const rect = canvas.getBoundingClientRect();
+      return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Shift') {
+        shiftDown = true;
+        syncCursor(false, true);
+      } else if (e.key === 'ArrowDown' || e.key === 'PageDown') {
+        e.preventDefault();
+        jumpToStep(Math.round(state.targetT) + 1);
+      } else if (e.key === 'ArrowUp' || e.key === 'PageUp') {
+        e.preventDefault();
+        jumpToStep(Math.round(state.targetT) - 1);
+      }
+    });
+    window.addEventListener('keyup', (e) => {
+      if (e.key === 'Shift') {
+        shiftDown = false;
+        syncCursor(false, false);
+      }
+    });
+    window.addEventListener('blur', () => {
+      shiftDown = false;
+      syncCursor(false, false);
+    });
+
+    canvas.addEventListener('dblclick', (e) => {
+      const pt = localPoint(e);
+      if (hitTestBadge(pt.x, pt.y)) return;
+      const sample = pickSurface(pt.x, pt.y);
+      if (!sample) return;
+      e.preventDefault();
+      addPinItem(sample, drawColor);
+    });
+
     let dragging = false;
     let panMode = false;
     let prev = { x: 0, y: 0 };
+
     canvas.addEventListener('pointerdown', (e) => {
+      if (e.button === 0) {
+        const pt = localPoint(e);
+        const badgeUid = hitTestBadge(pt.x, pt.y);
+        if (badgeUid) {
+          e.preventDefault();
+          focusAnnotByUid(badgeUid);
+          try {
+            window.parent?.postMessage({ type: 'AGY_WK_ANNOT_SELECT', uid: badgeUid }, '*');
+          } catch {}
+          return;
+        }
+
+        if (e.shiftKey) {
+          const firstHit = pickSurface(pt.x, pt.y);
+          e.preventDefault();
+          try { canvas.setPointerCapture(e.pointerId); } catch {}
+          activeStroke = {
+            pointerId: e.pointerId,
+            color: drawColor,
+            samples: firstHit ? [firstHit] : [],
+            previewWrapper: null,
+          };
+          syncCursor(false, true);
+          return;
+        }
+      }
+
       dragging = true;
       state.userOrbit = true;
       panMode = e.button === 2 || e.ctrlKey || e.metaKey;
       prev = { x: e.clientX, y: e.clientY };
-      canvas.setPointerCapture(e.pointerId);
+      try { canvas.setPointerCapture(e.pointerId); } catch {}
     });
+
     canvas.addEventListener('pointermove', (e) => {
-      if (!dragging) return;
+      const pt = localPoint(e);
+      if (activeStroke) {
+        const hit = pickSurface(pt.x, pt.y);
+        if (!hit) return;
+        const samples = activeStroke.samples;
+        const minStep = Math.max(0.28, assemblyRadius * 0.012);
+        if (!samples.length || samples[samples.length - 1].worldPoint.distanceTo(hit.worldPoint) >= minStep) {
+          samples.push(hit);
+          if (samples.length >= 2) {
+            if (activeStroke.previewWrapper) removeAnnotWrapper(activeStroke.previewWrapper);
+            activeStroke.previewWrapper = createStrokeObject(samples, activeStroke.color);
+          }
+        }
+        return;
+      }
+
+      if (!dragging) {
+        const overBadge = Boolean(hitTestBadge(pt.x, pt.y));
+        syncCursor(overBadge, e.shiftKey);
+        return;
+      }
+
       const dx = e.clientX - prev.x;
       const dy = e.clientY - prev.y;
       prev = { x: e.clientX, y: e.clientY };
@@ -345,10 +1125,38 @@
         camGoal.target.y += dy * s;
       }
     });
-    canvas.addEventListener('pointerup', (e) => {
-      dragging = false;
-      try { canvas.releasePointerCapture(e.pointerId); } catch {}
-    });
+
+    const finishPointer = (e) => {
+      if (activeStroke && e.pointerId === activeStroke.pointerId) {
+        try { canvas.releasePointerCapture(e.pointerId); } catch {}
+        const stroke = activeStroke;
+        activeStroke = null;
+        syncCursor(false, e.shiftKey);
+
+        const samples = stroke.samples;
+        if (!samples.length) return;
+
+        let arcLen = 0;
+        for (let i = 1; i < samples.length; i++) {
+          arcLen += samples[i].worldPoint.distanceTo(samples[i - 1].worldPoint);
+        }
+        const pinThreshold = Math.max(0.85, assemblyRadius * 0.025);
+        if (samples.length < 2 || arcLen < pinThreshold) {
+          if (stroke.previewWrapper) removeAnnotWrapper(stroke.previewWrapper);
+          addPinItem(samples[0], stroke.color);
+        } else {
+          addStrokeItem(samples, stroke.previewWrapper, stroke.color);
+        }
+        return;
+      }
+
+      if (dragging) {
+        dragging = false;
+        try { canvas.releasePointerCapture(e.pointerId); } catch {}
+      }
+    };
+    canvas.addEventListener('pointerup', finishPointer);
+    canvas.addEventListener('pointercancel', finishPointer);
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
     stage.addEventListener('wheel', (e) => {
@@ -365,31 +1173,21 @@
       }
     }, { passive: false });
 
-    window.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowDown' || e.key === 'PageDown') {
-        e.preventDefault();
-        jumpToStep(Math.round(state.targetT) + 1);
-      } else if (e.key === 'ArrowUp' || e.key === 'PageUp') {
-        e.preventDefault();
-        jumpToStep(Math.round(state.targetT) - 1);
-      }
-    });
-
     function resize() {
       const w = stage.clientWidth || 1;
       const h = stage.clientHeight || 1;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h, false);
+      badgeDpr = Math.min(window.devicePixelRatio || 1, 2);
+      badgeCanvas.width = Math.round(w * badgeDpr);
+      badgeCanvas.height = Math.round(h * badgeDpr);
     }
     new ResizeObserver(resize).observe(stage);
     resize();
 
-    // Re-sync initial distance now that actual aspect ratio is known
     camState.dist = stepFramedDist(steps[0].cam.dist);
     camGoal.dist = camState.dist;
-
-    const projVec = new THREE.Vector3();
 
     function animate() {
       requestAnimationFrame(animate);
@@ -409,7 +1207,6 @@
         stepNumEl.textContent = `STEP ${idx} / ${steps.length - 1}`;
         stepTitleEl.textContent = st.title || '';
         stepDescEl.textContent = st.desc || '';
-        calloutEl.textContent = st.callout?.text || '';
       }
 
       dotBtns.forEach((b, nIdx) => {
@@ -437,17 +1234,14 @@
       camState.dist += (camGoal.dist - camState.dist) * 0.1;
       camState.target.lerp(camGoal.target, 0.1);
 
-      const cosP = Math.cos(camState.pitch);
-      camera.position.set(
-        camState.target.x + Math.sin(camState.yaw) * cosP * camState.dist,
-        camState.target.y + Math.sin(camState.pitch) * camState.dist,
-        camState.target.z + Math.cos(camState.yaw) * cosP * camState.dist,
-      );
-      camera.lookAt(camState.target);
+      applyCameraFromSpherical(camState);
 
       if (typeof spec?.evaluateTimeline === 'function') {
         spec.evaluateTimeline(state.smoothT, meshesById, { xray: state.xray }, utils);
       }
+
+      scene.updateMatrixWorld(true);
+      syncAnnotationWrappers();
 
       const hlSet = new Set(steps[state.activeIdx]?.highlights || []);
       for (const [id, mesh] of Object.entries(meshesById)) {
@@ -464,23 +1258,8 @@
         }
       }
 
-      const co = steps[state.activeIdx]?.callout;
-      if (co?.pos && co?.text) {
-        projVec.set(co.pos[0], co.pos[1], co.pos[2]).project(camera);
-        if (projVec.z < 1) {
-          const sx = (projVec.x * 0.5 + 0.5) * stage.clientWidth;
-          const sy = (-projVec.y * 0.5 + 0.5) * stage.clientHeight;
-          calloutEl.style.left = `${clamp(sx, 80, stage.clientWidth - 80)}px`;
-          calloutEl.style.top = `${clamp(sy, 72, stage.clientHeight - 130)}px`;
-          calloutEl.style.opacity = '1';
-        } else {
-          calloutEl.style.opacity = '0';
-        }
-      } else {
-        calloutEl.style.opacity = '0';
-      }
-
       renderer.render(scene, camera);
+      redrawBadges();
     }
 
     requestAnimationFrame(animate);

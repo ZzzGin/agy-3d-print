@@ -43,11 +43,17 @@ Read [references/project_template.html](references/project_template.html) and
 fill in `window.initProjectWalkthrough({...})` to create
 `<project-root>/3d-output/project.html`:
 
-- **Do NOT write custom HTML/CSS UI chrome**: `/sdk-walkthrough.css` and
-  `/sdk-walkthrough.js` automatically render the standardized Antigravity
-  Day/Night UI (left vertical scroll timeline rail, right vertical scrollable
-  parts list, bottom step caption card, bottom-right gesture hints, and parent
-  top-right Config integration for Auto-Cam & X-Ray).
+- **Do NOT write custom HTML/CSS UI chrome or floating 3D text labels**:
+  `/sdk-walkthrough.css` and `/sdk-walkthrough.js` automatically render the
+  standardized Antigravity Day/Night UI:
+  - **Top-left**: Collapsible Step Info card (`phase`, `title`, concise `desc`)
+  - **Left**: Minimal vertical timeline scrubber pill (below the top-left step card)
+  - **Right**: Unified vertical scrollable `Parts` list
+  - **Top-right (parent HUD)**: Config menu integration (`Auto-Cam`, `X-Ray`, `Reset`)
+  - **Bottom-right**: Gesture & 3D spatial annotation hints
+- **Keep step text concise for the top-left card**: Write a short `title` and a
+  succinct 1–2 sentence `desc` per step so the top-left step card stays compact
+  and leaves the center 3D assembly viewport completely open.
 - **Coordinate note**: The engine loads each `stl/<file>.stl` via
   `window.loadProjectSTL(...)` and automatically applies `geom.rotateX(-Math.PI / 2)`
   so Z-up print coordinates map cleanly to Three.js Y-up (`(x, y_stl, z_stl) -> (x, z_stl, -y_stl)`).
@@ -74,14 +80,18 @@ one clickable `sidecar://` pill in your reply so the user can inspect both the
 
 ## Handling 3D Spatial Annotations from the Viewer
 
-When the user circles/pins features on a part in the **Objects** tab and clicks
-**Send**, you will receive one or more view snapshot PNG paths plus `#1`, `#2`,
-... comments with exact 3D STL coordinates `(X, Y, Z) mm` and surface normals:
+Users can drop 3D pins (`Double-click`) and draw 3D surface ink (`Shift + Drag`)
+in **either** the **Objects** tab (individual STL inspection) **or** the
+**Walkthrough** tab (multi-step assembled context). When they click **Send**, you
+will receive view snapshot PNG paths plus `#1`, `#2`, ... comments with exact
+part names, timeline step context (if sent from Walkthrough), and 3D STL
+coordinates `(X, Y, Z) mm`:
 
 1. Call `read_file` on **every** listed snapshot PNG path to visually inspect
-   the 3D strokes and pins from each angle.
-2. Cross-reference the visual marks with the STL `(X, Y, Z) mm` coordinates to
-   update the parametric CAD script.
+   the 3D strokes and pins from each angle / step.
+2. Cross-reference the visual marks with the target part's STL `(X, Y, Z) mm`
+   coordinates (and assembly world coordinates / step `t` when from Walkthrough)
+   to update the parametric CAD script and/or assembly kinematics.
 3. Re-export the updated `.stl` file(s) into `3d-output/stl/` AND update
-   `3d-output/project.html` if assembly offsets or part names changed. Both tabs
-   in the open viewer auto-reload automatically.
+   `3d-output/project.html` if assembly offsets, kinematics, or part names
+   changed. Both tabs in the open viewer auto-reload automatically.
