@@ -146,8 +146,24 @@ export function extractCadFeatures(mesh) {
 
   for (const { a, b, normals } of edgeFaces.values()) {
     let isCrease = normals.length === 1;
-    if (!isCrease && normals.length >= 2) {
+    if (!isCrease && normals.length === 2) {
       if (normals[0].dot(normals[1]) < 0.94) isCrease = true;
+    } else if (!isCrease && normals.length > 2) {
+      const used = new Uint8Array(normals.length);
+      for (let i = 0; i < normals.length; i++) {
+        if (used[i]) continue;
+        for (let j = i + 1; j < normals.length; j++) {
+          if (!used[j] && normals[i].dot(normals[j]) < -0.995) {
+            used[i] = 1; used[j] = 1; break;
+          }
+        }
+      }
+      const rem = normals.filter((_, idx) => !used[idx]);
+      for (let i = 0; i < rem.length && !isCrease; i++) {
+        for (let j = i + 1; j < rem.length; j++) {
+          if (rem[i].dot(rem[j]) < 0.94) { isCrease = true; break; }
+        }
+      }
     }
     if (!isCrease) continue;
     const pA = verts[a], pB = verts[b];
@@ -285,11 +301,13 @@ export function extractCadFeatures(mesh) {
   return { corners, midpoints, edges, circles };
 }
 
+let labelFontPx = 11.5;
+
 function drawPillLabel(ctx, x, y, text, { bg = 'rgba(20, 22, 26, 0.88)', fg = '#ffffff', border = 'rgba(255,255,255,0.22)', selected = false } = {}) {
   ctx.save();
-  ctx.font = '600 11px "Google Sans Code", ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.font = `600 ${labelFontPx}px "Google Sans Code", ui-monospace, SFMono-Regular, Menlo, monospace`;
   const padX = 7;
-  const h = 21;
+  const h = Math.round(labelFontPx + 10);
   const tw = ctx.measureText(text).width;
   const w = tw + padX * 2;
   const rx = x - w / 2;
@@ -425,6 +443,8 @@ export class SpatialMeasurer {
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.canvas.width = Math.round(w * this.dpr);
     this.canvas.height = Math.round(h * this.dpr);
+    const basePx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 12.5;
+    labelFontPx = Math.min(16, Math.max(11, basePx * 0.95));
     this.redraw();
   }
 
@@ -810,36 +830,77 @@ export class SpatialMeasurer {
     const dims = this.viewer.lastMetrics?.dimensions;
     if (!dims) return;
 
-    // Three.js aligned box: X = STL X, Y = STL Z (height), Z = -STL Y (depth)
-    const edges = [
+    const center = box.getCenter(new THREE.Vector3());
+    const pc = this._project(center);
+    if (!pc) return;
+
+    // Candidate edges per axis (Three.js aligned box: X = STL X, Y = STL Z height, Z = -STL Y depth).
+    // For each axis pick the edge whose projected midpoint sits farthest from the box center on screen,
+    // so the three labels land on three different silhouette edges instead of piling onto one corner.
+    const { min: mn, max: mx } = box;
+    const V = (x, y, z) => new THREE.Vector3(x, y, z);
+    const axes = [
       {
-        a: new THREE.Vector3(box.min.x, box.min.y, box.max.z),
-        b: new THREE.Vector3(box.max.x, box.min.y, box.max.z),
         text: `X ${dims.x.toFixed(1)} mm`,
         color: '#ef4444',
+        edges: [[mn.y, mn.z], [mn.y, mx.z], [mx.y, mn.z], [mx.y, mx.z]].map(([y, z]) => [V(mn.x, y, z), V(mx.x, y, z)]),
       },
       {
-        a: new THREE.Vector3(box.max.x, box.min.y, box.min.z),
-        b: new THREE.Vector3(box.max.x, box.min.y, box.max.z),
         text: `Y ${dims.y.toFixed(1)} mm`,
         color: '#22c55e',
+        edges: [[mn.x, mn.y], [mx.x, mn.y], [mn.x, mx.y], [mx.x, mx.y]].map(([x, y]) => [V(x, y, mn.z), V(x, y, mx.z)]),
       },
       {
-        a: new THREE.Vector3(box.max.x, box.min.y, box.max.z),
-        b: new THREE.Vector3(box.max.x, box.max.y, box.max.z),
         text: `Z ${dims.z.toFixed(1)} mm`,
         color: '#38bdf8',
+        edges: [[mn.x, mn.z], [mx.x, mn.z], [mn.x, mx.z], [mx.x, mx.z]].map(([x, z]) => [V(x, mn.y, z), V(x, mx.y, z)]),
       },
     ];
 
-    for (const e of edges) {
-      const mid = new THREE.Vector3().addVectors(e.a, e.b).multiplyScalar(0.5);
-      const pm = this._project(mid);
-      if (!pm) continue;
-      drawPillLabel(ctx, pm.x, pm.y, e.text, {
+    const placed = [];
+    const overlaps = (r) => placed.some((p) => r.x < p.x + p.w + 4 && r.x + r.w + 4 > p.x && r.y < p.y + p.h + 3 && r.y + r.h + 3 > p.y);
+    const labelH = Math.round(labelFontPx + 10);
+    ctx.save();
+    ctx.font = `600 ${labelFontPx}px "Google Sans Code", ui-monospace, SFMono-Regular, Menlo, monospace`;
+
+    for (const ax of axes) {
+      let best = null;
+      for (const [a, b] of ax.edges) {
+        const pm = this._project(new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5));
+        if (!pm) continue;
+        const d = Math.hypot(pm.x - pc.x, pm.y - pc.y);
+        if (!best || d > best.d) best = { pm, d };
+      }
+      if (!best) continue;
+
+      const dx = best.pm.x - pc.x;
+      const dy = best.pm.y - pc.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const ux = dx / len;
+      const uy = dy / len;
+      const w = ctx.measureText(ax.text).width + 14;
+
+      // Push the pill outward from the box until it clears previously placed labels
+      let push = 16;
+      let rect;
+      for (let iter = 0; iter < 12; iter++) {
+        const x = best.pm.x + ux * push;
+        const y = best.pm.y + uy * push;
+        rect = { x: x - w / 2, y: y - labelH / 2, w, h: labelH, cx: x, cy: y };
+        if (!overlaps(rect)) break;
+        push += labelH * 0.75;
+      }
+      placed.push(rect);
+      ax.rect = rect;
+    }
+    ctx.restore();
+
+    for (const ax of axes) {
+      if (!ax.rect) continue;
+      drawPillLabel(ctx, ax.rect.cx, ax.rect.cy, ax.text, {
         bg: 'rgba(20, 23, 28, 0.88)',
-        fg: e.color,
-        border: e.color,
+        fg: ax.color,
+        border: ax.color,
       });
     }
   }

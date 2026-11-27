@@ -17,6 +17,7 @@
   const utils = { clamp, lerp, smooth01 };
 
   const BASE_ZOOM_OUT = 1.48;
+  let measureLabelPx = 11.5;
 
   function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -160,8 +161,24 @@
 
     for (const { a, b, normals } of edgeFaces.values()) {
       let isCrease = normals.length === 1;
-      if (!isCrease && normals.length >= 2 && normals[0].dot(normals[1]) < 0.94) {
-        isCrease = true;
+      if (!isCrease && normals.length === 2) {
+        if (normals[0].dot(normals[1]) < 0.94) isCrease = true;
+      } else if (!isCrease && normals.length > 2) {
+        const used = new Uint8Array(normals.length);
+        for (let i = 0; i < normals.length; i++) {
+          if (used[i]) continue;
+          for (let j = i + 1; j < normals.length; j++) {
+            if (!used[j] && normals[i].dot(normals[j]) < -0.995) {
+              used[i] = 1; used[j] = 1; break;
+            }
+          }
+        }
+        const rem = normals.filter((_, idx) => !used[idx]);
+        for (let i = 0; i < rem.length && !isCrease; i++) {
+          for (let j = i + 1; j < rem.length; j++) {
+            if (rem[i].dot(rem[j]) < 0.94) { isCrease = true; break; }
+          }
+        }
       }
       if (!isCrease) continue;
       const pA = verts[a], pB = verts[b];
@@ -284,10 +301,93 @@
     return { corners, midpoints, edges, circles };
   }
 
+  function buildTrueCreaseGeometry(THREE, geometry, thresholdDeg = 28) {
+    const outGeo = new THREE.BufferGeometry();
+    const pos = geometry?.getAttribute('position');
+    if (!pos || pos.count < 3) {
+      outGeo.setAttribute('position', new THREE.Float32BufferAttribute([], 3));
+      return outGeo;
+    }
+    const verts = [];
+    const vertMap = new Map();
+    const qKey = (v) => `${Math.round(v.x * 2000)},${Math.round(v.y * 2000)},${Math.round(v.z * 2000)}`;
+    const getVid = (v) => {
+      const k = qKey(v);
+      let id = vertMap.get(k);
+      if (id === undefined) {
+        id = verts.length;
+        verts.push(v.clone());
+        vertMap.set(k, id);
+      }
+      return id;
+    };
+
+    const edgeMap = new Map();
+    const indexAttr = geometry.getIndex();
+    const triCount = indexAttr ? Math.floor(indexAttr.count / 3) : Math.floor(pos.count / 3);
+    const va = new THREE.Vector3(), vb = new THREE.Vector3(), vc = new THREE.Vector3();
+    const e1 = new THREE.Vector3(), e2 = new THREE.Vector3();
+
+    for (let t = 0; t < triCount; t++) {
+      const i0 = indexAttr ? indexAttr.getX(t * 3) : t * 3;
+      const i1 = indexAttr ? indexAttr.getX(t * 3 + 1) : t * 3 + 1;
+      const i2 = indexAttr ? indexAttr.getX(t * 3 + 2) : t * 3 + 2;
+      va.fromBufferAttribute(pos, i0);
+      vb.fromBufferAttribute(pos, i1);
+      vc.fromBufferAttribute(pos, i2);
+      e1.subVectors(vb, va);
+      e2.subVectors(vc, va);
+      const n = new THREE.Vector3().crossVectors(e1, e2);
+      if (n.lengthSq() < 1e-12) continue;
+      n.normalize();
+      const ia = getVid(va), ib = getVid(vb), ic = getVid(vc);
+      for (const [p0, p1] of [[ia, ib], [ib, ic], [ic, ia]]) {
+        if (p0 === p1) continue;
+        const a = Math.min(p0, p1), b = Math.max(p0, p1);
+        const ek = `${a}:${b}`;
+        let normals = edgeMap.get(ek);
+        if (!normals) { normals = []; edgeMap.set(ek, normals); }
+        normals.push(n);
+      }
+    }
+
+    const thresholdCos = Math.cos((thresholdDeg * Math.PI) / 180);
+    const coords = [];
+    for (const [ek, normals] of edgeMap.entries()) {
+      let sharp = normals.length === 1;
+      if (!sharp && normals.length === 2) {
+        sharp = normals[0].dot(normals[1]) <= thresholdCos;
+      } else if (!sharp && normals.length > 2) {
+        const used = new Uint8Array(normals.length);
+        for (let i = 0; i < normals.length; i++) {
+          if (used[i]) continue;
+          for (let j = i + 1; j < normals.length; j++) {
+            if (!used[j] && normals[i].dot(normals[j]) < -0.995) {
+              used[i] = 1; used[j] = 1; break;
+            }
+          }
+        }
+        const rem = normals.filter((_, idx) => !used[idx]);
+        for (let i = 0; i < rem.length && !sharp; i++) {
+          for (let j = i + 1; j < rem.length; j++) {
+            if (rem[i].dot(rem[j]) <= thresholdCos) { sharp = true; break; }
+          }
+        }
+      }
+      if (!sharp) continue;
+      const [aStr, bStr] = ek.split(':');
+      const pA = verts[Number(aStr)], pB = verts[Number(bStr)];
+      coords.push(pA.x, pA.y, pA.z, pB.x, pB.y, pB.z);
+    }
+
+    outGeo.setAttribute('position', new THREE.Float32BufferAttribute(coords, 3));
+    return outGeo;
+  }
+
   function drawMeasurePill(ctx, x, y, text, { bg = 'rgba(20, 22, 26, 0.88)', fg = '#ffffff', border = 'rgba(255,255,255,0.22)', selected = false } = {}) {
     ctx.save();
-    ctx.font = '600 11px "Google Sans Code", ui-monospace, SFMono-Regular, Menlo, monospace';
-    const padX = 7, h = 21;
+    ctx.font = `600 ${measureLabelPx}px "Google Sans Code", ui-monospace, SFMono-Regular, Menlo, monospace`;
+    const padX = 7, h = Math.round(measureLabelPx + 10);
     const tw = ctx.measureText(text).width;
     const w = tw + padX * 2;
     const rx = x - w / 2, ry = y - h / 2, r = 6;
@@ -372,7 +472,47 @@
 
     const stepTitleEl = el('h3', 'wk-step-title', 'Loading 3D parts…');
     const stepDescEl = el('p', 'wk-step-desc', 'Reading STL meshes from 3d-output/stl/…');
-    stepCard.append(stepMeta, stepTitleEl, stepDescEl);
+    const focusRow = el('div', 'wk-step-focus hidden');
+
+    const makeChevronBtn = (cls, points, title) => {
+      const b = el('button', cls);
+      b.type = 'button';
+      b.title = title;
+      b.setAttribute('aria-label', title);
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('width', '14');
+      svg.setAttribute('height', '14');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('fill', 'none');
+      svg.setAttribute('stroke', 'currentColor');
+      svg.setAttribute('stroke-width', '2.2');
+      svg.setAttribute('stroke-linecap', 'round');
+      svg.setAttribute('stroke-linejoin', 'round');
+      const poly = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+      poly.setAttribute('points', points);
+      svg.appendChild(poly);
+      b.appendChild(svg);
+      return b;
+    };
+
+    const stepFooter = el('div', 'wk-step-footer');
+    const prevBtn = makeChevronBtn('wk-step-nav', '15 18 9 12 15 6', 'Previous step (↑)');
+    const nextBtn = makeChevronBtn('wk-step-nav', '9 18 15 12 9 6', 'Next step (↓)');
+    const progressEl = el('div', 'wk-step-progress');
+    const progressSegs = steps.map((st, i) => {
+      const seg = el('button', 'wk-step-seg');
+      seg.type = 'button';
+      seg.title = `Step ${i} · ${st.title || ''}`;
+      seg.addEventListener('click', () => jumpToStep(i));
+      progressEl.appendChild(seg);
+      return seg;
+    });
+    stepFooter.append(prevBtn, progressEl, nextBtn);
+    if (steps.length <= 1) stepFooter.classList.add('hidden');
+    prevBtn.addEventListener('click', () => jumpToStep(Math.round(state.targetT) - 1));
+    nextBtn.addEventListener('click', () => jumpToStep(Math.round(state.targetT) + 1));
+
+    stepCard.append(stepMeta, stepTitleEl, stepDescEl, focusRow, stepFooter);
 
     stepMeta.addEventListener('click', () => {
       const collapsed = stepCard.classList.toggle('wk-step-collapsed');
@@ -452,22 +592,43 @@
     });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.06;
+    renderer.toneMappingExposure = 1.04;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
 
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x334155, 0.88));
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.22);
+    if (typeof window.RoomEnvironment === 'function') {
+      try {
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        scene.environment = pmrem.fromScene(new window.RoomEnvironment(), 0.04).texture;
+        scene.environmentIntensity = 0.55;
+        pmrem.dispose();
+      } catch {}
+    }
+
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x334155, 0.52));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.3);
     keyLight.position.set(160, 260, 180);
     scene.add(keyLight);
-    const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.5);
+    // Weak dedicated shadow caster from the upper-left so the contact shadow lands in view
+    const shadowLight = new THREE.DirectionalLight(0xffffff, 0.25);
+    shadowLight.castShadow = true;
+    shadowLight.shadow.mapSize.set(2048, 2048);
+    shadowLight.shadow.bias = -0.0004;
+    shadowLight.shadow.normalBias = 0.03;
+    shadowLight.shadow.radius = 5;
+    scene.add(shadowLight, shadowLight.target);
+    const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.45);
     rimLight.position.set(-180, 130, -150);
     scene.add(rimLight);
-    const bottomLight = new THREE.DirectionalLight(0xe2e8f0, 0.52);
+    const bottomLight = new THREE.DirectionalLight(0xe2e8f0, 0.4);
     bottomLight.position.set(30, -200, 60);
     scene.add(bottomLight);
 
     // Load printable STL parts + populate vertical parts list
     const meshesById = {};
     const partBtnsById = {};
+    const partInfoById = {};
+    const partEdges = [];
     const meshMeta = new Map();
     let pinnedHighlightId = '';
     let maxPartRadius = 0;
@@ -482,20 +643,42 @@
         maxPartRadius = Math.max(maxPartRadius, geom.boundingSphere.radius || 0);
       }
 
+      const partColor = new THREE.Color(part.color || '#3b82f6');
       const mat = new THREE.MeshPhysicalMaterial({
-        color: new THREE.Color(part.color || '#3b82f6'),
-        roughness: 0.34,
-        metalness: 0.08,
-        clearcoat: 0.16,
+        color: partColor,
+        roughness: 0.42,
+        metalness: 0.0,
+        clearcoat: 0.28,
+        clearcoatRoughness: 0.34,
         transparent: true,
         opacity: 1,
+        polygonOffset: true,
+        polygonOffsetFactor: 1,
+        polygonOffsetUnits: 1,
       });
       const mesh = new THREE.Mesh(geom, mat);
       mesh.name = part.id;
+      mesh.castShadow = true;
       scene.add(mesh);
       meshesById[part.id] = mesh;
 
+      // CAD-style feature edges riding with the part (never pickable; ignores internal partition seams)
+      const edgeLines = new THREE.LineSegments(
+        buildTrueCreaseGeometry(THREE, geom, 28),
+        new THREE.LineBasicMaterial({ color: partColor.clone().multiplyScalar(0.32), transparent: true, opacity: 0.6, depthWrite: false }),
+      );
+      edgeLines.renderOrder = 2;
+      edgeLines.raycast = () => {};
+      mesh.add(edgeLines);
+      partEdges.push({
+        mesh,
+        lines: edgeLines,
+        solidColor: partColor.clone().multiplyScalar(0.32),
+        xrayColor: partColor.clone().lerp(new THREE.Color(0xffffff), 0.45),
+      });
+
       const cleanName = String(part.label || part.id || '').replace(/^\d+[\s._·-]*/, '').trim() || part.label || part.id;
+      partInfoById[part.id] = { label: cleanName, color: part.color || '#3b82f6' };
       meshMeta.set(mesh, {
         isPart: true,
         partId: part.id,
@@ -511,12 +694,38 @@
       const sw = el('span', 'wk-swatch');
       sw.style.background = part.color || '#3b82f6';
       btn.append(idxSpan, nameSpan, sw);
-      btn.addEventListener('click', () => {
-        pinnedHighlightId = pinnedHighlightId === part.id ? '' : part.id;
-        Object.entries(partBtnsById).forEach(([id, b]) => b.classList.toggle('active', id === pinnedHighlightId));
-      });
+      btn.addEventListener('click', () => togglePinnedHighlight(part.id));
       partsList.appendChild(btn);
       partBtnsById[part.id] = btn;
+    }
+
+    function togglePinnedHighlight(id) {
+      pinnedHighlightId = pinnedHighlightId === id ? '' : id;
+      Object.entries(partBtnsById).forEach(([pid, b]) => b.classList.toggle('active', pid === pinnedHighlightId));
+      focusRow.querySelectorAll('[data-part-id]').forEach((c) => {
+        c.classList.toggle('active', c.dataset.partId === pinnedHighlightId);
+      });
+    }
+
+    function renderFocusChips(ids) {
+      focusRow.textContent = '';
+      const valid = (ids || []).filter((id) => partInfoById[id]);
+      focusRow.classList.toggle('hidden', valid.length === 0);
+      if (!valid.length) return;
+      focusRow.appendChild(el('span', 'wk-focus-label', 'Focus'));
+      for (const id of valid) {
+        const info = partInfoById[id];
+        const chip = el('button', 'wk-focus-chip');
+        chip.type = 'button';
+        chip.dataset.partId = id;
+        chip.title = `Highlight ${info.label}`;
+        const sw = el('span', 'wk-swatch');
+        sw.style.background = info.color;
+        chip.append(sw, el('span', '', info.label));
+        chip.classList.toggle('active', id === pinnedHighlightId);
+        chip.addEventListener('click', () => togglePinnedHighlight(id));
+        focusRow.appendChild(chip);
+      }
     }
 
     if (typeof spec?.buildReferenceObjects === 'function') {
@@ -574,6 +783,126 @@
       const aspect = Math.max(0.45, camera.aspect || 1);
       return aspect < 1 ? BASE_ZOOM_OUT / Math.pow(aspect, 0.62) : BASE_ZOOM_OUT;
     }
+
+    // -------------------------------------------------------------------------
+    // Studio floor: faded mm grid + soft contact shadow under the lowest part
+    // -------------------------------------------------------------------------
+    const floorInfo = (() => {
+      const box = new THREE.Box3();
+      const tmp = new THREE.Box3();
+      let minY = Infinity;
+      for (let t = 0; t <= maxT + 1e-6; t += 0.25) {
+        if (typeof spec?.evaluateTimeline === 'function') {
+          try { spec.evaluateTimeline(t, meshesById, { xray: false }, utils); } catch {}
+        }
+        scene.updateMatrixWorld(true);
+        for (const m of Object.values(meshesById)) {
+          if (!m || !meshMeta.get(m)?.isPart || !m.visible) continue;
+          tmp.setFromObject(m);
+          minY = Math.min(minY, tmp.min.y);
+        }
+      }
+      if (typeof spec?.evaluateTimeline === 'function') {
+        try { spec.evaluateTimeline(0, meshesById, { xray: false }, utils); } catch {}
+      }
+      scene.updateMatrixWorld(true);
+      box.makeEmpty();
+      for (const m of Object.values(meshesById)) {
+        if (m && meshMeta.get(m)?.isPart && m.visible) box.expandByObject(m);
+      }
+      const center = box.isEmpty() ? new THREE.Vector3() : box.getCenter(new THREE.Vector3());
+      return { y: Number.isFinite(minY) ? minY : 0, center };
+    })();
+
+    const floorSize = clamp(assemblyRadius * 4.6, 140, 1200);
+    const floorGroup = new THREE.Group();
+    floorGroup.position.set(floorInfo.center.x, floorInfo.y, floorInfo.center.z);
+    scene.add(floorGroup);
+
+    function isDarkTheme() {
+      return document.documentElement.dataset.theme === 'dark';
+    }
+
+    function makeFloorTexture(dark) {
+      const res = 1024;
+      const c = document.createElement('canvas');
+      c.width = res;
+      c.height = res;
+      const ctx = c.getContext('2d');
+      const pxPerMm = res / floorSize;
+      const half = floorSize / 2;
+      const lineRgb = dark ? '255, 255, 255' : '15, 23, 42';
+      const drawLines = (stepMm, alpha, width) => {
+        ctx.strokeStyle = `rgba(${lineRgb}, ${alpha})`;
+        ctx.lineWidth = width;
+        ctx.beginPath();
+        for (let m = -Math.floor(half / stepMm) * stepMm; m <= half; m += stepMm) {
+          const p = (m + half) * pxPerMm;
+          ctx.moveTo(p, 0); ctx.lineTo(p, res);
+          ctx.moveTo(0, p); ctx.lineTo(res, p);
+        }
+        ctx.stroke();
+      };
+      if (pxPerMm * 10 >= 5) drawLines(10, dark ? 0.05 : 0.045, 1);
+      drawLines(50, dark ? 0.1 : 0.085, 1.6);
+
+      // Radial fade so the floor dissolves into the background
+      ctx.globalCompositeOperation = 'destination-in';
+      const fade = ctx.createRadialGradient(res / 2, res / 2, res * 0.04, res / 2, res / 2, res * 0.5);
+      fade.addColorStop(0, 'rgba(0,0,0,1)');
+      fade.addColorStop(0.45, 'rgba(0,0,0,0.6)');
+      fade.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = fade;
+      ctx.fillRect(0, 0, res, res);
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      return tex;
+    }
+
+    const floorGrid = new THREE.Mesh(
+      new THREE.PlaneGeometry(floorSize, floorSize).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ map: makeFloorTexture(isDarkTheme()), transparent: true, depthWrite: false, toneMapped: false }),
+    );
+    floorGrid.position.y = -0.05;
+    // Fixed draw order for floor layers so per-frame distance sorting against
+    // translucent reference objects (e.g. the ghost desk) never flips while orbiting
+    floorGrid.renderOrder = -2;
+    floorGrid.raycast = () => {};
+    floorGroup.add(floorGrid);
+
+    const shadowCatcher = new THREE.Mesh(
+      new THREE.PlaneGeometry(floorSize, floorSize).rotateX(-Math.PI / 2),
+      new THREE.ShadowMaterial({ transparent: true, opacity: isDarkTheme() ? 0.36 : 0.17, depthWrite: false }),
+    );
+    shadowCatcher.position.y = -0.02;
+    shadowCatcher.renderOrder = -1;
+    shadowCatcher.receiveShadow = true;
+    shadowCatcher.raycast = () => {};
+    floorGroup.add(shadowCatcher);
+
+    {
+      const lightDir = new THREE.Vector3(-0.55, 1, 0.3).normalize();
+      const r = assemblyRadius;
+      shadowLight.position.copy(floorInfo.center).addScaledVector(lightDir, r * 4.5);
+      shadowLight.target.position.copy(floorInfo.center);
+      shadowLight.target.updateMatrixWorld();
+      const sc = shadowLight.shadow.camera;
+      const halfSpan = r * 2.4;
+      sc.left = -halfSpan; sc.right = halfSpan; sc.top = halfSpan; sc.bottom = -halfSpan;
+      sc.near = r * 0.4; sc.far = r * 11;
+      sc.updateProjectionMatrix();
+    }
+
+    window.addEventListener('agy-theme-change', () => {
+      const dark = isDarkTheme();
+      const old = floorGrid.material.map;
+      floorGrid.material.map = makeFloorTexture(dark);
+      floorGrid.material.needsUpdate = true;
+      if (old) old.dispose();
+      shadowCatcher.material.opacity = dark ? 0.36 : 0.17;
+    });
 
     const state = {
       targetT: 0,
@@ -2137,6 +2466,8 @@
       badgeCanvas.height = Math.round(h * badgeDpr);
       measureCanvas.width = Math.round(w * badgeDpr);
       measureCanvas.height = Math.round(h * badgeDpr);
+      const basePx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 12.5;
+      measureLabelPx = clamp(basePx * 0.95, 11, 16);
     }
     new ResizeObserver(resize).observe(stage);
     resize();
@@ -2162,6 +2493,16 @@
         stepNumEl.textContent = `STEP ${idx} / ${steps.length - 1}`;
         stepTitleEl.textContent = st.title || '';
         stepDescEl.textContent = st.desc || '';
+        progressSegs.forEach((seg, i) => {
+          seg.classList.toggle('done', i < idx);
+          seg.classList.toggle('active', i === idx);
+        });
+        prevBtn.disabled = idx <= 0;
+        nextBtn.disabled = idx >= steps.length - 1;
+        renderFocusChips(st.highlights);
+        stepCard.classList.remove('wk-swap');
+        void stepCard.offsetWidth;
+        stepCard.classList.add('wk-swap');
       }
 
       dotBtns.forEach((b, nIdx) => {
@@ -2197,6 +2538,13 @@
 
       scene.updateMatrixWorld(true);
       syncAnnotationWrappers();
+
+      for (const pe of partEdges) {
+        const op = pe.mesh.material?.opacity ?? 1;
+        pe.lines.material.opacity = op * (state.xray ? 0.9 : 0.6);
+        pe.lines.material.color.copy(state.xray ? pe.xrayColor : pe.solidColor);
+        pe.mesh.castShadow = op > 0.4;
+      }
 
       const hlSet = new Set(steps[state.activeIdx]?.highlights || []);
       for (const [id, mesh] of Object.entries(meshesById)) {

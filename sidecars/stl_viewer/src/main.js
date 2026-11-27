@@ -18,6 +18,7 @@ import {
   sendMessageToAgent,
 } from './api.js';
 import { SpatialAnnotator } from './annotator.js';
+import { AxisGizmo } from './axis_gizmo.js';
 import { SpatialMeasurer } from './measurer.js';
 import { StlViewer } from './viewer.js';
 import { WalkthroughHost } from './walkthrough_host.js';
@@ -28,6 +29,7 @@ const HIDDEN_POLL_MS = 10000;
 const $ = (id) => document.getElementById(id);
 
 const viewer = new StlViewer($('viewport'));
+new AxisGizmo($('axis-gizmo'), viewer);
 
 // Cache parsed ArrayBuffers by modelKey so switching parts & batch snapshots are instant
 const stlBufferCache = new Map();
@@ -166,6 +168,7 @@ function syncHostTheme() {
     const [r, g, b] = nums.slice(0, 3).map((v) => v / scale);
     const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
     document.documentElement.dataset.theme = lum < 0.5 ? 'dark' : 'light';
+    viewer.setTheme(lum < 0.5);
     walkthrough.syncTheme();
   }
 }
@@ -341,14 +344,27 @@ function updateHudForTab() {
   if (isWalk) {
     $('file-title').textContent = state.projectName || 'Project Walkthrough';
     $('file-title').title = state.projectDir ? `${state.projectDir}/project.html` : '';
+    const n = state.files.length;
+    $('model-meta').textContent = n ? `${n} part${n > 1 ? 's' : ''}` : '';
   } else {
     $('file-title').textContent = state.currentName || state.projectName || 'No STL loaded';
     $('file-title').title = state.currentPath || state.currentName || '';
+    const d = viewer.hasModel() ? viewer.lastMetrics?.dimensions : null;
+    $('model-meta').textContent = d ? `${d.x.toFixed(1)} × ${d.y.toFixed(1)} × ${d.z.toFixed(1)} mm` : '';
+    const defTotal = viewer.hasModel() ? (viewer.lastMetrics?.defects?.total || 0) : 0;
+    const badge = $('mesh-check-badge');
+    if (badge) {
+      badge.textContent = defTotal > 0 ? `${defTotal} issue${defTotal > 1 ? 's' : ''}` : 'Clean';
+      badge.classList.toggle('ok', defTotal === 0);
+      badge.classList.toggle('warn', defTotal > 0);
+    }
     renderObjectsPartsList(state.files);
     viewer.resize();
     annotator.resize();
     measurer.resize();
   }
+  $('model-meta').classList.toggle('hidden', !$('model-meta').textContent);
+  $('axis-gizmo').classList.toggle('hidden', isWalk || !viewer.hasModel());
   syncDockVisibility();
   updateMeasureUi();
 }
@@ -976,12 +992,34 @@ document.querySelectorAll('[data-plate]').forEach((btn) => {
   });
 });
 
+$('btn-edges').addEventListener('click', (e) => {
+  const active = !e.currentTarget.classList.contains('active');
+  e.currentTarget.classList.toggle('active', active);
+  e.currentTarget.setAttribute('aria-checked', String(active));
+  viewer.setEdgesVisible(active);
+});
+
 $('btn-bbox').addEventListener('click', (e) => {
   const active = !e.currentTarget.classList.contains('active');
   e.currentTarget.classList.toggle('active', active);
   e.currentTarget.setAttribute('aria-checked', String(active));
   viewer.setBoundingBoxVisible(active);
   measurer.redraw();
+});
+
+$('btn-mesh-check').addEventListener('click', (e) => {
+  const active = !e.currentTarget.classList.contains('active');
+  e.currentTarget.classList.toggle('active', active);
+  e.currentTarget.setAttribute('aria-checked', String(active));
+  viewer.setDefectsVisible(active);
+  if (active && viewer.hasModel()) {
+    const def = viewer.lastMetrics?.defects || { openEdges: 0, nonManifoldEdges: 0, total: 0 };
+    if (def.total === 0) {
+      showToast('Mesh Check: 100% watertight 2-manifold (0 defect edges)');
+    } else {
+      showToast(`Mesh Check: ${def.openEdges} open, ${def.nonManifoldEdges} non-manifold edge(s)`);
+    }
+  }
 });
 
 // Walkthrough Config Menu Actions

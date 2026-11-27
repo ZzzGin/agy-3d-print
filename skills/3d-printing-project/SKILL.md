@@ -63,8 +63,10 @@ and plan each part against these core FDM invariants:
 
 ### Step 2: Generate Printable Part STLs (`3d-output/stl/`)
 - Write clean, parametric CAD source scripts in `<project-root>/`.
-- Export every distinct printable object as a watertight `.stl` into
-  `<project-root>/3d-output/stl/` with numbered prefixes (`01_...`, `02_...`).
+- Export every distinct printable object as a **single unified 2-manifold solid**
+  `.stl` into `<project-root>/3d-output/stl/` with numbered prefixes (`01_...`, `02_...`).
+  Never concatenate raw abutting boxes/primitives without boolean union (internal
+  back-to-back partition walls create non-manifold `>2`-face seams and T-junctions).
 - Orient each exported `.stl` in its **optimal support-free 3D-printing
   orientation** (Z-up, resting flat on `Z = 0`). It does **not** need to match
   its assembled orientation—assembly rotation happens in `project.html`.
@@ -105,7 +107,9 @@ node <skill-dir>/scripts/verify_stl_project.mjs <project-root>/3d-output
 
 The verifier mathematically guarantees:
 - **Watertight 2-Manifold Topology**: `0` degenerate triangles, `0` unmatched
-  boundary half-edges, positive signed volume, and `0` floating mid-air shells.
+  boundary half-edges, `0` non-manifold (`>2`-face) edges, `0` unmerged abutting
+  shells with internal partition walls, positive signed volume, and `0` floating
+  mid-air shells.
 - **Build-Plate & Anti-Warping Checks**: Resting flat on `Z = 0`, positive
   first-layer contact area, tip-over stability ratio, bottom-fillet curl check,
   and sharp-corner warping check.

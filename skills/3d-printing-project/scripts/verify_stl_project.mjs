@@ -312,18 +312,45 @@ function verifySingleStlPart(filePath, { plateSize = 256 } = {}) {
     errors.push(`DEGENERATE_TRIANGLES: ${degenCount} zero-area collapsed triangle(s)${loc}.`);
   }
 
-  // Half-edge manifold pairing check
+  // Strict 2-manifold half-edge & undirected edge valence check
   let unmatchedHalfEdges = 0;
-  let nonManifoldEdges = 0;
   for (const [dk, cnt] of directedEdges.entries()) {
     const [u, v] = dk.split('->');
     const revCnt = directedEdges.get(`${v}->${u}`) || 0;
     if (cnt !== revCnt) unmatchedHalfEdges += Math.abs(cnt - revCnt);
-    if (cnt > 1) nonManifoldEdges++;
   }
   if (unmatchedHalfEdges > 0) {
     errors.push(`NOT_WATERTIGHT: ${unmatchedHalfEdges} open/unmatched half-edge(s) detected (holes, missing faces, or T-junctions).`);
   }
+
+  let nonManifoldEdgeCount = 0;
+  let firstNonManifoldMid = null;
+  for (const [uk, fList] of undirectedEdgeTris.entries()) {
+    if (fList.length > 2) {
+      nonManifoldEdgeCount++;
+      if (!firstNonManifoldMid) {
+        const [uStr, vStr] = uk.split(':');
+        const pa = vertCoords[Number(uStr)];
+        const pb = vertCoords[Number(vStr)];
+        if (pa && pb) {
+          firstNonManifoldMid = [
+            (pa[0] + pb[0]) * 0.5,
+            (pa[1] + pb[1]) * 0.5,
+            (pa[2] + pb[2]) * 0.5,
+          ];
+        }
+      }
+    }
+  }
+  if (nonManifoldEdgeCount > 0) {
+    const loc = firstNonManifoldMid
+      ? ` (e.g. near (${firstNonManifoldMid.map((x) => x.toFixed(2)).join(', ')}) mm)`
+      : '';
+    errors.push(
+      `NON_MANIFOLD_EDGE: ${nonManifoldEdgeCount} edge(s) shared by >2 faces${loc} — caused by abutting blocks with unmerged internal partition walls; boolean-union into a single manifold solid.`,
+    );
+  }
+
   if (badHeaderNormals > 0) {
     warnings.push(`HEADER_NORMAL_MISMATCH: ${badHeaderNormals} facet normal(s) disagree with right-hand vertex winding.`);
   }
@@ -401,6 +428,46 @@ function verifySingleStlPart(filePath, { plateSize = 256 } = {}) {
       if (!grounded.has(s.id)) {
         errors.push(`FLOATING_SHELL: Disconnected sub-part floating in mid-air at Z=${s.min[2].toFixed(2)}..${s.max[2].toFixed(2)} mm.`);
       }
+    }
+
+    // Detect unmerged abutting shells with internal back-to-back coplanar mating walls
+    let abuttingPair = null;
+    for (let i = 0; i < shells.length && !abuttingPair; i++) {
+      for (let j = i + 1; j < shells.length && !abuttingPair; j++) {
+        const sA = shells[i], sB = shells[j];
+        if (
+          sA.min[0] > sB.max[0] + 0.03 || sA.max[0] < sB.min[0] - 0.03 ||
+          sA.min[1] > sB.max[1] + 0.03 || sA.max[1] < sB.min[1] - 0.03 ||
+          sA.min[2] > sB.max[2] + 0.03 || sA.max[2] < sB.min[2] - 0.03
+        ) {
+          continue;
+        }
+        for (const fA of sA.tris) {
+          for (const fB of sB.tris) {
+            if (dot3(fA.n, fB.n) > -0.985) continue;
+            const planeDist = Math.abs(dot3(sub3(fB.a, fA.a), fA.n));
+            if (planeDist > 0.025) continue;
+            // Check 3D AABB overlap of the two opposing coplanar triangles
+            const eps = -0.02;
+            const ovX = Math.min(Math.max(fA.a[0], fA.b[0], fA.c[0]), Math.max(fB.a[0], fB.b[0], fB.c[0]))
+                      - Math.max(Math.min(fA.a[0], fA.b[0], fA.c[0]), Math.min(fB.a[0], fB.b[0], fB.c[0]));
+            const ovY = Math.min(Math.max(fA.a[1], fA.b[1], fA.c[1]), Math.max(fB.a[1], fB.b[1], fB.c[1]))
+                      - Math.max(Math.min(fA.a[1], fA.b[1], fA.c[1]), Math.min(fB.a[1], fB.b[1], fB.c[1]));
+            const ovZ = Math.min(Math.max(fA.a[2], fA.b[2], fA.c[2]), Math.max(fB.a[2], fB.b[2], fB.c[2]))
+                      - Math.max(Math.min(fA.a[2], fA.b[2], fA.c[2]), Math.min(fB.a[2], fB.b[2], fB.c[2]));
+            if (ovX >= eps && ovY >= eps && ovZ >= eps && (ovX + ovY + ovZ) > 0.2) {
+              abuttingPair = fA.centroid;
+              break;
+            }
+          }
+          if (abuttingPair) break;
+        }
+      }
+    }
+    if (abuttingPair) {
+      errors.push(
+        `UNMERGED_ABUTTING_SHELLS: ${shells.length} disconnected mesh shells meet along internal coplanar walls near (${abuttingPair.map((x) => x.toFixed(1)).join(', ')}) mm — boolean-union all sub-blocks into a single closed solid.`,
+      );
     }
   }
 

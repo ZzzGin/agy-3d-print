@@ -25,6 +25,141 @@ const STL_DIR = join(OUT_DIR, 'stl');
 mkdirSync(STL_DIR, { recursive: true });
 
 // ---------------------------------------------------------------------------
+// 2D Polygon-with-Holes Ear-Clipping Triangulator (for strict 1-shell solids)
+// ---------------------------------------------------------------------------
+const cross2 = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+
+function signedArea2D(loop) {
+  let s = 0;
+  for (let i = 0; i < loop.length; i++) {
+    const a = loop[i], b = loop[(i + 1) % loop.length];
+    s += a[0] * b[1] - b[0] * a[1];
+  }
+  return s * 0.5;
+}
+
+function ptInTriStrict2D(p, a, b, c) {
+  if (
+    (Math.hypot(p[0] - a[0], p[1] - a[1]) < 1e-7) ||
+    (Math.hypot(p[0] - b[0], p[1] - b[1]) < 1e-7) ||
+    (Math.hypot(p[0] - c[0], p[1] - c[1]) < 1e-7)
+  ) {
+    return false;
+  }
+  const c1 = cross2(a, b, p);
+  const c2 = cross2(b, c, p);
+  const c3 = cross2(c, a, p);
+  return c1 >= -1e-9 && c2 >= -1e-9 && c3 >= -1e-9;
+}
+
+/** Merge a CW hole loop into a CCW outer polygon via horizontal +u visibility bridge */
+function spliceHoleIntoOuterCCW(outer, holeCW) {
+  let hIdx = 0;
+  for (let i = 1; i < holeCW.length; i++) {
+    if (holeCW[i][0] > holeCW[hIdx][0] || (holeCW[i][0] === holeCW[hIdx][0] && holeCW[i][1] < holeCW[hIdx][1])) {
+      hIdx = i;
+    }
+  }
+  const M = holeCW[hIdx];
+
+  let bestIx = Infinity;
+  let candIdx = -1;
+  for (let i = 0; i < outer.length; i++) {
+    const A = outer[i], B = outer[(i + 1) % outer.length];
+    if ((A[1] > M[1]) === (B[1] > M[1]) && A[1] !== M[1] && B[1] !== M[1]) continue;
+    if (Math.abs(B[1] - A[1]) < 1e-12) continue;
+    const t = (M[1] - A[1]) / (B[1] - A[1]);
+    if (t < -1e-9 || t > 1 + 1e-9) continue;
+    const ix = A[0] + t * (B[0] - A[0]);
+    if (ix >= M[0] - 1e-9 && ix < bestIx) {
+      bestIx = ix;
+      candIdx = A[0] >= B[0] ? i : (i + 1) % outer.length;
+    }
+  }
+
+  const P = outer[candIdx];
+  const I = [bestIx, M[1]];
+  let bridgeIdx = candIdx;
+  let bestAngle = Infinity;
+
+  // Check if any reflex outer vertex lies inside triangle (M, I, P) and blocks visibility
+  const triMIP = cross2(M, I, P) >= 0 ? [M, I, P] : [M, P, I];
+  for (let i = 0; i < outer.length; i++) {
+    const V = outer[i];
+    const prev = outer[(i - 1 + outer.length) % outer.length];
+    const next = outer[(i + 1) % outer.length];
+    if (cross2(prev, V, next) >= 0) continue; // Only reflex vertices can block
+    if (ptInTriStrict2D(V, triMIP[0], triMIP[1], triMIP[2])) {
+      const ang = Math.abs(Math.atan2(V[1] - M[1], V[0] - M[0]));
+      if (ang < bestAngle) {
+        bestAngle = ang;
+        bridgeIdx = i;
+      }
+    }
+  }
+
+  const rotatedHole = [];
+  for (let k = 0; k < holeCW.length; k++) {
+    rotatedHole.push(holeCW[(hIdx + k) % holeCW.length]);
+  }
+  return [
+    ...outer.slice(0, bridgeIdx + 1),
+    ...rotatedHole,
+    holeCW[hIdx],
+    outer[bridgeIdx],
+    ...outer.slice(bridgeIdx + 1),
+  ];
+}
+
+/** Ear-clip a CCW polygon (with optional CW hole loops) into CCW 2D triangles `[A, B, C][]` */
+function triangulatePolygonCCW(outerLoop, holeLoops = []) {
+  let poly = signedArea2D(outerLoop) > 0 ? [...outerLoop] : [...outerLoop].reverse();
+  const holes = holeLoops.map((h) => (signedArea2D(h) < 0 ? [...h] : [...h].reverse()));
+  holes.sort((hA, hB) => Math.max(...hB.map((p) => p[0])) - Math.max(...hA.map((p) => p[0])));
+  for (const h of holes) {
+    poly = spliceHoleIntoOuterCCW(poly, h);
+  }
+
+  const verts = poly.slice();
+  const out = [];
+  let guard = verts.length * verts.length + 64;
+
+  while (verts.length > 3 && guard-- > 0) {
+    let clipped = false;
+    for (let i = 0; i < verts.length; i++) {
+      const a = verts[(i - 1 + verts.length) % verts.length];
+      const b = verts[i];
+      const c = verts[(i + 1) % verts.length];
+      const area2 = cross2(a, b, c);
+      if (Math.abs(area2) < 1e-10 && (Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-8 || Math.hypot(b[0] - c[0], b[1] - c[1]) < 1e-8)) {
+        verts.splice(i, 1);
+        clipped = true;
+        break;
+      }
+      if (area2 <= 1e-9) continue; // Not a strictly convex ear
+      let blocked = false;
+      for (let j = 0; j < verts.length; j++) {
+        if (j === i || j === (i - 1 + verts.length) % verts.length || j === (i + 1) % verts.length) continue;
+        if (ptInTriStrict2D(verts[j], a, b, c)) {
+          blocked = true;
+          break;
+        }
+      }
+      if (blocked) continue;
+      out.push([a, b, c]);
+      verts.splice(i, 1);
+      clipped = true;
+      break;
+    }
+    if (!clipped) throw new Error('Ear-clipping failed on polygon');
+  }
+  if (verts.length === 3 && cross2(verts[0], verts[1], verts[2]) > 1e-10) {
+    out.push([verts[0], verts[1], verts[2]]);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
 // Watertight Manifold Mesh Builder -> Binary STL (Z-up, bed at Z = 0)
 // ---------------------------------------------------------------------------
 function createMeshBuilder() {
@@ -32,17 +167,28 @@ function createMeshBuilder() {
   const addTri = (a, b, c) => tris.push([a, b, c]);
   const addQuad = (a, b, c, d) => { addTri(a, b, c); addTri(a, c, d); };
 
-  function addBox(x0, y0, z0, x1, y1, z1) {
-    const p000 = [x0, y0, z0], p100 = [x1, y0, z0];
-    const p110 = [x1, y1, z0], p010 = [x0, y1, z0];
-    const p001 = [x0, y0, z1], p101 = [x1, y0, z1];
-    const p111 = [x1, y1, z1], p011 = [x0, y1, z1];
-    addQuad(p000, p010, p110, p100); // -Z
-    addQuad(p001, p101, p111, p011); // +Z
-    addQuad(p000, p100, p101, p001); // -Y
-    addQuad(p010, p011, p111, p110); // +Y
-    addQuad(p000, p001, p011, p010); // -X
-    addQuad(p100, p110, p111, p101); // +X
+  /** Add a planar YZ polygon (with optional holes) at `X = xVal` facing `+X` (`dir > 0`) or `-X` (`dir < 0`) */
+  function addCapYZ(xVal, dir, outerCCW, holesCW = []) {
+    const capTris = triangulatePolygonCCW(outerCCW, holesCW);
+    for (const [a, b, c] of capTris) {
+      if (dir > 0) {
+        addTri([xVal, a[0], a[1]], [xVal, b[0], b[1]], [xVal, c[0], c[1]]);
+      } else {
+        addTri([xVal, a[0], a[1]], [xVal, c[0], c[1]], [xVal, b[0], b[1]]);
+      }
+    }
+  }
+
+  /** Extrude a directed 2D `(Y, Z)` edge `A -> B` (CCW outer or CW hole) along `X` in `[x0, x1]` (`x0 < x1`) */
+  function extrudeEdgeX(x0, x1, A, B) {
+    addQuad([x0, A[0], A[1]], [x0, B[0], B[1]], [x1, B[0], B[1]], [x1, A[0], A[1]]);
+  }
+
+  /** Extrude an entire closed 2D `(Y, Z)` loop along `X` in `[x0, x1]` (`x0 < x1`) */
+  function extrudeLoopX(x0, x1, loop) {
+    for (let i = 0; i < loop.length; i++) {
+      extrudeEdgeX(x0, x1, loop[i], loop[(i + 1) % loop.length]);
+    }
   }
 
   /**
@@ -163,56 +309,74 @@ function createMeshBuilder() {
     }
   }
 
-  return { addBox, addPerforatedBlockX, addSymmetricProfileSolidX, permuteXExtrusionToZ, saveStl };
+  return { addCapYZ, extrudeEdgeX, extrudeLoopX, addPerforatedBlockX, permuteXExtrusionToZ, saveStl };
 }
 
 /**
- * Generates a Z-monotone 45° teardrop bore half-chain `[dy, z]` centered at `zc`
+ * Generates a closed 2D `(Y, Z)` 45° teardrop hole loop in CW winding centered at `(yc, zc)`
  * with inscribed circle radius `r`:
- * - Bottom semicircle from theta = -90° up to +45° (overhang <= 45° everywhere!)
- * - 45° tangent roof meeting at apex `zc + r * sqrt(2)`.
+ * - Bottom arc from -90° through 0° to +45° and symmetrically -180°..-135° (overhang <= 45°!)
+ * - 45° tangent roof meeting at apex `(yc, zc + r * sqrt(2))`.
  */
-function buildTeardropHalfChain(zc, radius, arcSegments = 14) {
-  const pts = [[0, zc - radius]];
-  const maxTheta = Math.PI / 4; // +45° tangent transition
-  for (let i = 1; i <= arcSegments; i++) {
-    const theta = -Math.PI / 2 + (i / arcSegments) * (Math.PI / 2 + maxTheta);
-    pts.push([radius * Math.cos(theta), zc + radius * Math.sin(theta)]);
+function makeTeardropHoleCW(yc, zc, radius, halfArcSegs = 14) {
+  const ccw = [[yc, zc - radius]];
+  for (let i = 1; i <= halfArcSegs; i++) {
+    const theta = -Math.PI / 2 + (i / halfArcSegs) * ((3 * Math.PI) / 4);
+    ccw.push([yc + radius * Math.cos(theta), zc + radius * Math.sin(theta)]);
   }
-  pts.push([0, zc + radius * Math.SQRT2]);
-  return pts;
+  ccw.push([yc, zc + radius * Math.SQRT2]);
+  for (let i = halfArcSegs; i >= 1; i--) {
+    const theta = -Math.PI / 2 + (i / halfArcSegs) * ((3 * Math.PI) / 4);
+    ccw.push([yc - radius * Math.cos(theta), zc + radius * Math.sin(theta)]);
+  }
+  return ccw.reverse(); // CW hole winding in (Y, Z)
 }
 
 // ---------------------------------------------------------------------------
-// 1. Desk Clamp Frame (`01_desk_clamp_frame.stl`)
+// 1. Desk Clamp Frame (`01_desk_clamp_frame.stl`) — Single-Shell 2-Manifold!
 //    Optimal Print Orientation: Lying flat on its rear spine (`Z_stl = 0`)!
-//    - Lower jaw (`Y=0..6`), rear spine (`Y=6..26, Z=0..6`), and upper deck (`Y=26..32`)
-//      all grow straight up from Z = 0 with 0° overhang (zero supports in throat!).
-//    - Twin guide pillars (`X=-18..-11` and `+11..+18`, `Y=32..55`, `Z=0..24`) also rest
-//      flat on Z = 0 and feature 45° teardrop cable (`Y=37.0, Z=12.0, Ø 7.6`) and
-//      T-pin (`Y=47.8, Z=12.0, Ø 6.2`) bores pointing toward +Z_stl!
+//    - Constructed as a unified boundary representation across X = [-18, -11, 11, 18]
+//      with ZERO internal partition walls and ZERO non-manifold seam edges!
 // ---------------------------------------------------------------------------
 {
   const m = createMeshBuilder();
-  m.addBox(-18, 0, 0, 18, 6, 32);    // Lower clamp jaw (grows straight up from Z=0)
-  m.addBox(-18, 6, 0, 18, 26, 6);    // Rear spine flat on Z=0..6 (20 mm throat opening above Z=6)
-  m.addBox(-18, 26, 0, 18, 32, 32);  // Upper clamp deck (grows straight up from Z=0)
+  const cableHoleCW = makeTeardropHoleCW(37.0, 12.0, 3.8, 14); // Ø 7.6 mm cable teardrop bore
+  const pinHoleCW   = makeTeardropHoleCW(47.8, 12.0, 3.1, 14); // Ø 6.2 mm T-pin teardrop bore
+  const pillarHoles = [cableHoleCW, pinHoleCW];
 
-  const cableBoreChain = [
-    [0, 0.0],
-    ...buildTeardropHalfChain(12.0, 3.8, 14), // Ø 7.6 mm cable teardrop bore (Z = 8.2..17.37)
-    [0, 24.0],
-  ];
-  const pinBoreChain = [
-    [0, 0.0],
-    ...buildTeardropHalfChain(12.0, 3.1, 14), // Ø 6.2 mm T-pin teardrop bore (Z = 8.9..16.38)
-    [0, 24.0],
-  ];
+  const v0 = [0, 0], v1 = [32, 0], v2 = [55, 0], v3 = [55, 24], v4 = [32, 24];
+  const v5 = [32, 32], v6 = [26, 32], v7 = [26, 6], v8 = [6, 6], v9 = [6, 32], v10 = [0, 32];
 
-  // Left & right twin guide pillars (split cleanly across Y = 42.5 between the two bores)
-  for (const [x0, x1] of [[-18, -11], [11, 18]]) {
-    m.addPerforatedBlockX(x0, x1, 37.0, 32.0, 42.5, cableBoreChain);
-    m.addPerforatedBlockX(x0, x1, 47.8, 42.5, 55.0, pinBoreChain);
+  const fullProfileCCW   = [v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10];
+  const pillarProfileCCW = [v1, v2, v3, v4];
+
+  // Outer X = -18 (-X) & X = +18 (+X) seamless side caps + inner X = -11 (+X) & X = +11 (-X) pillar walls
+  m.addCapYZ(-18, -1, fullProfileCCW, pillarHoles);
+  m.addCapYZ(18, +1, fullProfileCCW, pillarHoles);
+  m.addCapYZ(-11, +1, pillarProfileCCW, pillarHoles);
+  m.addCapYZ(11, -1, pillarProfileCCW, pillarHoles);
+
+  // C-clamp perimeter walls continuous across all 3 X-slabs [-18..-11], [-11..11], [11..18]
+  const clampEdges = [
+    [v4, v5], [v5, v6], [v6, v7], [v7, v8],
+    [v8, v9], [v9, v10], [v10, v0], [v0, v1],
+  ];
+  for (const [xa, xb] of [[-18, -11], [-11, 11], [11, 18]]) {
+    for (const [A, B] of clampEdges) {
+      m.extrudeEdgeX(xa, xb, A, B);
+    }
+  }
+
+  // Center jaw-slot floor at Y = 32, Z = 0..24 (only across X in [-11, 11])
+  m.extrudeEdgeX(-11, 11, v1, v4);
+
+  // Left & right guide pillar outer walls + teardrop bore tunnels
+  for (const [xa, xb] of [[-18, -11], [11, 18]]) {
+    m.extrudeEdgeX(xa, xb, v1, v2);
+    m.extrudeEdgeX(xa, xb, v2, v3);
+    m.extrudeEdgeX(xa, xb, v3, v4);
+    m.extrudeLoopX(xa, xb, cableHoleCW);
+    m.extrudeLoopX(xa, xb, pinHoleCW);
   }
 
   console.log(`Generated 01_desk_clamp_frame.stl (${m.saveStl(join(STL_DIR, '01_desk_clamp_frame.stl'))} tris)`);
@@ -246,31 +410,54 @@ function buildTeardropHalfChain(zc, radius, arcSegments = 14) {
 }
 
 // ---------------------------------------------------------------------------
-// 3. Locking T-Pin (`03_locking_t_pin.stl`)
+// 3. Locking T-Pin (`03_locking_t_pin.stl`) — Single-Shell 2-Manifold!
 //    Optimal Print Orientation: Lying horizontally flat on `Z_stl = 0`!
 //    - Continuous 46 mm XY filament strands along the shaft (cannot snap along Z layers!)
-//    - Flat D-cut bottom at Z = 0 (shaft center Z = 1.85 mm, R = 2.75 mm -> max bottom
-//      overhang = arcsin(1.85 / 2.75) = 42.3° <= 45°, zero supports, high bed adhesion!)
+//    - T-handle (`X = -24..-18`) and horizontal D-shaft (`X = -18..+22`) are merged at
+//      `X = -18` with zero internal partition walls and zero T-junctions!
 // ---------------------------------------------------------------------------
 {
   const m = createMeshBuilder();
   const rShaft = 2.75;
   const zCenter = 1.85;
+  const zTop = zCenter + rShaft; // 4.60 mm
   const thetaBot = -Math.asin(zCenter / rShaft); // -42.3°
 
-  // T-handle flat on Z = 0 (`X = -24..-18, Y = -9.5..+9.5, Z = 0..4.60`)
-  m.addBox(-24, -9.5, 0, -18, 9.5, zCenter + rShaft);
-
-  // Horizontal D-shaft (`X = -18..+22`)
-  const shaftProfile = [];
+  // Right & left D-shaft arc points from bottom Z=0 up to apex (0, zTop)
   const segs = 20;
+  const rightArc = []; // (+dyBot, 0) -> ... -> (0, zTop)
+  const leftArc = [];  // (-dyBot, 0) -> ... -> (0, zTop)
   for (let i = 0; i <= segs; i++) {
     const theta = thetaBot + (i / segs) * (Math.PI / 2 - thetaBot);
     const dy = i === segs ? 0 : rShaft * Math.cos(theta);
     const z = i === 0 ? 0 : zCenter + rShaft * Math.sin(theta);
-    shaftProfile.push([dy, z]);
+    rightArc.push([dy, z]);
+    leftArc.push([-dy, z]);
   }
-  m.addSymmetricProfileSolidX(-18, 22, shaftProfile);
+  const sBotL = leftArc[0];
+  const sBotR = rightArc[0];
+  const sTop  = rightArc[segs];
+
+  // Closed CCW loop of D-shaft cross-section in (Y, Z)
+  const shaftCCW = [
+    ...rightArc, // (+dyBot, 0) .. (0, zTop)
+    ...leftArc.slice(0, -1).reverse(), // next-to-top .. (-dyBot, 0)
+  ];
+
+  // Closed CCW loop of T-handle cross-section sharing exact touch vertices sBotL, sBotR, sTop
+  const h0 = [-9.5, 0], h1 = [9.5, 0], h2 = [9.5, zTop], h3 = [-9.5, zTop];
+  const handleCCW = [h0, sBotL, sBotR, h1, h2, sTop, h3];
+
+  // Two +X shoulder wing loops at X = -18 (`R_handle \ S_shaft`, zero internal wall!)
+  const rightWingCCW = [sBotR, h1, h2, ...[...rightArc].reverse().slice(0, -1)];
+  const leftWingCCW  = [h0, ...leftArc, h3];
+
+  m.addCapYZ(-24, -1, handleCCW);
+  m.extrudeLoopX(-24, -18, handleCCW);
+  m.addCapYZ(-18, +1, rightWingCCW);
+  m.addCapYZ(-18, +1, leftWingCCW);
+  m.extrudeLoopX(-18, 22, shaftCCW);
+  m.addCapYZ(22, +1, shaftCCW);
 
   console.log(`Generated 03_locking_t_pin.stl (${m.saveStl(join(STL_DIR, '03_locking_t_pin.stl'))} tris)`);
 }
