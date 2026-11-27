@@ -1,9 +1,12 @@
 /**
- * Sidecar HTTP client, URL query helpers, and Antigravity agent messaging.
+ * Sidecar HTTP client, URL query helpers, project state endpoints,
+ * SDK asset caching, and Antigravity agent messaging.
  */
 
 export const urlParams = new URLSearchParams(location.search);
 export const requestedFile = urlParams.get('file') || '';
+export const requestedProject = urlParams.get('project') || '';
+export const requestedTab = urlParams.get('tab') || '';
 
 export function currentConversationId() {
   return window.sidecar?.conversationId || urlParams.get('conversationId') || '';
@@ -14,22 +17,43 @@ export function sidecarFetch(path, opts = {}) {
   return f(path, { method: 'GET', ...opts });
 }
 
-export async function fetchConversationFiles({ conversationId, file, etag } = {}) {
+export async function fetchProjectState({ conversationId, project, file, etag } = {}) {
   const qs = new URLSearchParams();
   if (conversationId) qs.set('conversationId', conversationId);
+  if (project) qs.set('project', project);
   if (file) qs.set('file', file);
   if (etag) qs.set('etag', etag);
 
-  const res = await sidecarFetch(`/api/conversation-files?${qs.toString()}`, { cache: 'no-store' });
+  const res = await sidecarFetch(`/api/project-state?${qs.toString()}`, { cache: 'no-store' });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }
 
-export async function fetchStlBuffer(filePath, cacheBust) {
+export async function fetchStlBuffer(filePath, cacheBust, projectDir = '') {
   const qs = new URLSearchParams({ path: filePath, t: String(cacheBust || Date.now()) });
+  if (projectDir) qs.set('projectDir', projectDir);
   const res = await sidecarFetch(`/api/stl?${qs.toString()}`, { cache: 'no-store' });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.arrayBuffer();
+}
+
+export async function fetchProjectHtml(projectDir, cacheBust) {
+  const qs = new URLSearchParams({ dir: projectDir, t: String(cacheBust || Date.now()) });
+  const res = await sidecarFetch(`/api/project-html?${qs.toString()}`, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.text();
+}
+
+let cachedSdkAssets = null;
+export async function fetchWalkthroughSdkAssets() {
+  if (cachedSdkAssets) return cachedSdkAssets;
+  const [threeJs, walkJs, walkCss] = await Promise.all([
+    sidecarFetch('/sdk-three.js').then((r) => { if (!r.ok) throw new Error('sdk-three.js failed'); return r.text(); }),
+    sidecarFetch('/sdk-walkthrough.js').then((r) => { if (!r.ok) throw new Error('sdk-walkthrough.js failed'); return r.text(); }),
+    sidecarFetch('/sdk-walkthrough.css').then((r) => { if (!r.ok) throw new Error('sdk-walkthrough.css failed'); return r.text(); }),
+  ]);
+  cachedSdkAssets = { threeJs, walkJs, walkCss };
+  return cachedSdkAssets;
 }
 
 export async function saveAnnotationSnapshots({ images, stlPath, conversationId }) {

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9,108 +9,191 @@
 </head>
 <body>
   <div id="viewport-wrap" class="viewport-wrap">
-    <div id="viewport" class="viewport"></div>
-    <canvas id="annotate-canvas" class="annotate-canvas"></canvas>
+    <!-- TAB 1: Individual Printable Objects (STL + 3D Spatial Annotation) -->
+    <div id="objects-pane" class="pane-layer">
+      <div id="viewport" class="viewport"></div>
+      <canvas id="annotate-canvas" class="annotate-canvas"></canvas>
 
-    <!-- Floating top HUD -->
-    <header class="hud-bar">
-      <div id="model-pill" class="glass-pill model-pill hidden">
-        <span class="cube-dot" aria-hidden="true">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
-            <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
-            <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
-            <line x1="12" y1="22.08" x2="12" y2="12"/>
+      <!-- Right Vertical Scrollable Parts List (unified with Walkthrough tab) -->
+      <aside id="objects-parts-panel" class="parts-panel hidden" aria-label="Printable parts">
+        <button id="btn-toggle-parts" class="parts-panel-header" type="button" aria-expanded="true">
+          <span class="parts-header-title">
+            <span>Parts</span>
+            <span id="parts-panel-count" class="parts-count-badge">0</span>
+          </span>
+          <svg class="parts-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="6 9 12 15 18 9"/>
           </svg>
-        </span>
-        <span id="file-title" class="file-title" title="">Model.stl</span>
-        <select id="file-select" class="file-select hidden" aria-label="Select STL file"></select>
+        </button>
+        <div id="objects-parts-list" class="parts-panel-list"></div>
+      </aside>
+
+      <!-- Bottom-Right Vertical Gesture Hint Card -->
+      <div id="gesture-hint" class="gesture-hint hidden">
+        <div class="hint-row"><kbd>Drag</kbd><span>Rotate view</span></div>
+        <div class="hint-row"><kbd>Ctrl / Cmd + Drag</kbd><span>Pan view</span></div>
+        <div class="hint-row"><kbd>Scroll</kbd><span>Zoom in / out</span></div>
+        <div class="hint-row"><kbd>Double-click</kbd><span>Pin on surface</span></div>
+        <div class="hint-row"><kbd>Shift + Drag</kbd><span>Draw 3D ink</span></div>
+      </div>
+
+      <!-- Floating 3D Spatial Comments Dock -->
+      <section id="comments-drawer" class="comments-dock hidden" aria-label="3D spatial annotations">
+        <div class="dock-header">
+          <div class="dock-title-group">
+            <span id="dock-count" class="dock-title">3D Annotations</span>
+            <div class="color-group" role="group" aria-label="Ink color">
+              <button type="button" class="color-swatch active" data-draw-color="#ef4444" style="--swatch:#ef4444" title="Red ink"></button>
+              <button type="button" class="color-swatch" data-draw-color="#f59e0b" style="--swatch:#f59e0b" title="Amber ink"></button>
+              <button type="button" class="color-swatch" data-draw-color="#22d3ee" style="--swatch:#22d3ee" title="Cyan ink"></button>
+            </div>
+          </div>
+          <div class="dock-actions">
+            <button type="button" id="btn-undo" class="capsule-action" title="Undo last annotation">Undo</button>
+            <button type="button" id="btn-clear-marks" class="capsule-action muted" title="Clear all annotations">Clear</button>
+          </div>
+        </div>
+
+        <div id="comments-list" class="comments-list"></div>
+
+        <div class="comments-footer">
+          <input id="general-note" class="general-note" type="text" placeholder="Overall instructions (optional)…">
+          <button id="btn-submit-comments" class="submit-btn" type="button">Send to Agent</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- TAB 2: Project Assembly & Functional Walkthrough (/3d-output/project.html) -->
+    <div id="walkthrough-pane" class="pane-layer hidden">
+      <iframe
+        id="walkthrough-frame"
+        class="walkthrough-frame"
+        sandbox="allow-scripts"
+        title="Project 3D Assembly Walkthrough"
+      ></iframe>
+
+      <div id="walkthrough-empty" class="empty-state hidden">
+        <div class="empty-card">
+          <h2 class="empty-title">No Walkthrough Yet</h2>
+          <p class="empty-desc">Ask Antigravity to generate <code>3d-output/project.html</code> to inspect the full assembly and functional motion here.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Shared Antigravity Top HUD -->
+    <header class="hud-bar">
+      <div id="model-pill" class="ag-pill model-pill hidden">
+        <svg class="icon-cube" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+          <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
+          <line x1="12" y1="22.08" x2="12" y2="12"/>
+        </svg>
+        <span id="file-title" class="file-title" title="">Project</span>
       </div>
 
       <div class="hud-spacer"></div>
 
+      <!-- Two-Tab Segmented Switcher -->
+      <nav id="mode-tabs" class="mode-tabs hidden" role="tablist" aria-label="Project views">
+        <button type="button" role="tab" id="tab-objects" class="mode-tab active" data-tab="objects" aria-selected="true">
+          <span>Objects</span>
+          <span id="objects-count" class="tab-badge">0</span>
+        </button>
+        <button type="button" role="tab" id="tab-walkthrough" class="mode-tab" data-tab="walkthrough" aria-selected="false">
+          <span>Walkthrough</span>
+        </button>
+      </nav>
+
+      <!-- Top-Right Icon-Only Config Menu (Shared by Objects & Walkthrough tabs) -->
       <div id="hud-actions" class="hud-actions hidden">
         <div class="menu-anchor">
-          <button id="btn-display-menu" class="glass-btn" type="button" aria-haspopup="true" aria-expanded="false" title="Display & view settings">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <button id="btn-config-menu" class="ag-icon-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Viewer settings" title="Settings">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
               <line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/>
               <line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/>
               <line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/>
               <line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>
             </svg>
-            <span>Display</span>
-            <svg class="chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
           </button>
 
-          <!-- Popover display menu -->
-          <div id="display-menu" class="display-menu hidden" role="dialog" aria-label="Display options">
-            <div class="menu-section">
-              <span class="menu-label">Shading</span>
-              <div class="seg-group" role="group" aria-label="Shading mode">
-                <button type="button" class="seg-btn active" data-shade="solid">Solid</button>
-                <button type="button" class="seg-btn" data-shade="wireframe">Wireframe</button>
-                <button type="button" class="seg-btn" data-shade="xray">X-Ray</button>
+          <div id="config-menu" class="config-menu hidden" role="dialog" aria-label="Configuration">
+            <!-- Objects Tab Config Section -->
+            <div id="config-objects-section" class="config-group">
+              <div class="menu-section">
+                <span class="menu-label">Shading</span>
+                <div class="seg-group" role="group" aria-label="Shading mode">
+                  <button type="button" class="seg-btn active" data-shade="solid">Solid</button>
+                  <button type="button" class="seg-btn" data-shade="wireframe">Wireframe</button>
+                  <button type="button" class="seg-btn" data-shade="xray">X-Ray</button>
+                </div>
               </div>
+
+              <div class="menu-section">
+                <span class="menu-label">Camera Snap</span>
+                <div class="seg-group" role="group" aria-label="Camera presets">
+                  <button type="button" class="seg-btn" data-view="iso" title="Isometric view">Iso</button>
+                  <button type="button" class="seg-btn" data-view="top" title="Top view (+Z)">Top</button>
+                  <button type="button" class="seg-btn" data-view="bottom" title="Bottom view (-Z)">Btm</button>
+                  <button type="button" class="seg-btn" data-view="front" title="Front view (-Y)">Front</button>
+                  <button type="button" class="seg-btn" data-view="right" title="Right view (+X)">Right</button>
+                </div>
+              </div>
+
+              <div class="menu-section">
+                <span class="menu-label">Build Plate</span>
+                <div class="seg-group" role="group" aria-label="Build plate size">
+                  <button type="button" class="seg-btn" data-plate="180">180</button>
+                  <button type="button" class="seg-btn active" data-plate="256">256</button>
+                  <button type="button" class="seg-btn" data-plate="350">350</button>
+                  <button type="button" class="seg-btn" data-plate="0">Off</button>
+                </div>
+              </div>
+
+              <div class="menu-divider"></div>
+
+              <button type="button" id="btn-bbox" class="menu-toggle-row" role="switch" aria-checked="false">
+                <span>Bounding Box</span>
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+              </button>
             </div>
 
-            <div class="menu-section">
-              <span class="menu-label">Camera Snap</span>
-              <div class="seg-group" role="group" aria-label="Camera presets">
-                <button type="button" class="seg-btn" data-view="iso" title="Isometric view">Iso</button>
-                <button type="button" class="seg-btn" data-view="top" title="Top view (+Z)">Top</button>
-                <button type="button" class="seg-btn" data-view="bottom" title="Bottom view (-Z)">Btm</button>
-                <button type="button" class="seg-btn" data-view="front" title="Front view (-Y)">Front</button>
-                <button type="button" class="seg-btn" data-view="right" title="Right view (+X)">Right</button>
-              </div>
+            <!-- Walkthrough Tab Config Section -->
+            <div id="config-walkthrough-section" class="config-group hidden">
+              <button type="button" id="btn-wk-autocam" class="menu-toggle-row active" role="switch" aria-checked="true">
+                <span>Auto-Director Camera</span>
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+              </button>
+
+              <button type="button" id="btn-wk-xray" class="menu-toggle-row" role="switch" aria-checked="false">
+                <span>X-Ray Mode</span>
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+              </button>
+
+              <div class="menu-divider"></div>
+
+              <button type="button" id="btn-wk-reset-view" class="menu-action-row">
+                <span>Reset Step Camera</span>
+              </button>
+              <button type="button" id="btn-wk-restart" class="menu-action-row">
+                <span>Restart Walkthrough</span>
+              </button>
             </div>
-
-            <div class="menu-section">
-              <span class="menu-label">Build Plate</span>
-              <div class="seg-group" role="group" aria-label="Build plate size">
-                <button type="button" class="seg-btn" data-plate="180">180</button>
-                <button type="button" class="seg-btn active" data-plate="256">256</button>
-                <button type="button" class="seg-btn" data-plate="350">350</button>
-                <button type="button" class="seg-btn" data-plate="0">Off</button>
-              </div>
-            </div>
-
-            <div class="menu-divider"></div>
-
-            <button type="button" id="btn-bbox" class="menu-toggle-row" role="switch" aria-checked="false">
-              <span>Bounding Box</span>
-              <span class="switch-track"><span class="switch-thumb"></span></span>
-            </button>
           </div>
         </div>
       </div>
     </header>
 
-    <!-- Empty state -->
+    <!-- Initial empty state -->
     <div id="empty-state" class="empty-state">
       <div class="empty-card">
-        <div class="empty-emblem">
-          <svg width="46" height="46" viewBox="0 0 128 128" fill="none">
-            <polygon points="64,16 108,41 108,87 64,112 20,87 20,41" fill="url(#cubeGrad)" stroke="#60a5fa" stroke-width="4.5" stroke-linejoin="round"/>
-            <polyline points="20,41 64,66 108,41" stroke="#93c5fd" stroke-width="4.5" stroke-linejoin="round"/>
-            <line x1="64" y1="66" x2="64" y2="112" stroke="#60a5fa" stroke-width="4.5"/>
-            <defs>
-              <linearGradient id="cubeGrad" x1="20" y1="16" x2="108" y2="112" gradientUnits="userSpaceOnUse">
-                <stop stop-color="#3b82f6" stop-opacity="0.28"/>
-                <stop offset="1" stop-color="#6366f1" stop-opacity="0.08"/>
-              </linearGradient>
-            </defs>
-          </svg>
-        </div>
+        <svg class="empty-icon" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+          <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+          <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
+          <line x1="12" y1="22.08" x2="12" y2="12"/>
+        </svg>
         <h2 class="empty-title">3D Printing Project Viewer</h2>
-        <p class="empty-desc">Generate an <code>.stl</code> file in chat to preview it live on the build plate, or drop a file anywhere.</p>
+        <p class="empty-desc">Ask Antigravity to design a 3D printing project — parts in <code>3d-output/stl/</code> and the interactive <code>project.html</code> walkthrough appear here automatically.</p>
       </div>
-    </div>
-
-    <!-- Subtle spatial gesture hint card (bottom-right, stacked vertically) -->
-    <div id="gesture-hint" class="gesture-hint hidden">
-      <div class="hint-row"><kbd>Drag</kbd><span>Rotate view</span></div>
-      <div class="hint-row"><kbd>Ctrl / Cmd + Drag</kbd><span>Pan view</span></div>
-      <div class="hint-row"><kbd>Double-click</kbd><span>Pin on surface</span></div>
-      <div class="hint-row"><kbd>Shift + Drag</kbd><span>Draw 3D ink</span></div>
     </div>
 
     <!-- Drag-drop overlay -->
@@ -120,31 +203,6 @@
 
     <!-- Toast -->
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-
-    <!-- Floating 3D spatial comments dock (appears automatically once you place #1) -->
-    <section id="comments-drawer" class="comments-dock hidden" aria-label="3D spatial annotations">
-      <div class="dock-header">
-        <div class="dock-title-group">
-          <span id="dock-count" class="dock-title">3D Annotations</span>
-          <div class="color-group" role="group" aria-label="Ink color">
-            <button type="button" class="color-swatch active" data-draw-color="#ef4444" style="--swatch:#ef4444" title="Red ink"></button>
-            <button type="button" class="color-swatch" data-draw-color="#f59e0b" style="--swatch:#f59e0b" title="Amber ink"></button>
-            <button type="button" class="color-swatch" data-draw-color="#22d3ee" style="--swatch:#22d3ee" title="Cyan ink"></button>
-          </div>
-        </div>
-        <div class="dock-actions">
-          <button type="button" id="btn-undo" class="capsule-action" title="Undo last annotation">Undo</button>
-          <button type="button" id="btn-clear-marks" class="capsule-action muted" title="Clear all annotations">Clear</button>
-        </div>
-      </div>
-
-      <div id="comments-list" class="comments-list"></div>
-
-      <div class="comments-footer">
-        <input id="general-note" class="general-note" type="text" placeholder="Overall instructions (optional)…">
-        <button id="btn-submit-comments" class="submit-btn" type="button">Send to Agent</button>
-      </div>
-    </section>
   </div>
 
   <script src="/bundle.js"></script>

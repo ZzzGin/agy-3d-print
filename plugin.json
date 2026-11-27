@@ -1,12 +1,12 @@
 {
   "name": "antigravity-3d-print",
   "displayName": "3D Printing Project Viewer",
-  "description": "Preview and visually annotate 3D-printable STL files generated in Antigravity conversations with live auto-reload.",
-  "version": "0.2.0",
+  "description": "Design, inspect, and visually annotate 3D printing projects: multi-part STL build-plate viewer plus interactive Three.js assembly & functional walkthroughs.",
+  "version": "0.3.0",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
-    "Preview the generated STL model in 3D Printing Project Viewer",
-    "Check whether the latest STL fits on a 256mm build plate",
-    "Re-export the STL and refresh the 3D preview"
+    "Design a 3D-printable multi-part project and open it in 3D Printing Project Viewer",
+    "Update 3d-output/project.html to show the assembly and disassembly steps",
+    "Check whether all parts in 3d-output/stl/ fit cleanly with proper tolerances"
   ]
 }

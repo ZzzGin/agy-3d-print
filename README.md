@@ -1,61 +1,61 @@
 # antigravity-3d-print
 
-An Antigravity plugin for previewing 3D-printable `.stl` files generated during conversations directly inside the right-hand auxiliary pane.
+An Antigravity plugin for end-to-end **3D Printing Projects**: standardized multi-part `.stl` generation, 3D spatial annotation with multi-angle AI handoff, and interactive Three.js assembly/functional walkthroughs.
 
-## Features
+## Standardized 3D Printing Project Layout
 
-- **One-click STL preview** from conversation links (`sidecar://antigravity-3d-print/stl_viewer/?file=...`)
-- **Visual 3D annotation & agent feedback**: lock the camera, circle or point at areas on the model, add numbered comments (`#1`, `#2`, …) with raycasted 3D STL coordinates, and submit an annotated screenshot straight to Antigravity
-- **Silent auto-reload** when the agent regenerates or updates the open `.stl` file (preserving your camera angle)
-- **Dark one-sided PEI build plate**: realistic dark build plate (`180mm`, `256mm`, `350mm`, or off) visible from above and automatically hidden from underneath so you can inspect the `Z = 0` bottom layer freely
-- **Clean studio UI**: full-bleed 3D viewport with a tucked-away Display popover menu (Solid / Wireframe / X-Ray, Iso / Top / Bottom / Front / Right presets, bounding box toggle)
-- **Bundled `stl-preview` skill**: teaches the agent to attach a one-click preview pill whenever it creates or updates an `.stl` file
+Every 3D printing project writes its deliverables to `<project-root>/3d-output/`:
 
-## Project Structure
+```text
+<project-root>/
+├── <cad_scripts>                 # Parametric CAD source
+└── 3d-output/
+    ├── stl/                      # Individual printable part meshes (oriented flat on Z = 0)
+    │   ├── 01_desk_clamp_frame.stl
+    │   ├── 02_sliding_keeper_jaw.stl
+    │   └── 03_locking_t_pin.stl
+    ├── project.html              # Interactive Three.js assembly & functional walkthrough
+    └── project.3mf               # Optional slicer plate file (generated on user request)
+```
+
+## Two-Tab Viewer Workflow
+
+1. **Objects Tab (`3d-output/stl/`)**
+   - Step through every generated `.stl` part (`◀` / `▶` or part dropdown) on a calibrated `180` / `256` / `350 mm` one-sided gray build plate (invisible from underneath for unobstructed `Z = 0` first-layer inspection).
+   - **Zero-mode 3D spatial annotation**: orbit freely at any time, `Double-click` to drop 3D pins, `Shift + Drag` to paint 3D surface ink ribbons, click any `#N` badge to fly back to its saved camera angle, and click **Send** to automatically capture multi-angle PNG snapshots and dispatch structured 3D coordinate feedback to Antigravity.
+2. **Walkthrough Tab (`3d-output/project.html`)**
+   - Renders `3d-output/project.html` in a sandboxed studio frame powered by the offline `/sdk-three.js` runtime and live zero-copy `.stl` streaming from `3d-output/stl/`.
+   - Scrub continuously (`Play`, slider, or scroll wheel) through assembled overview, assembly kinematics, functional context, and disassembly steps.
+
+## Repository Structure
 
 ```text
 antigravity-3d-print/
-├── package.json                      # Dev dependencies (three, esbuild) & build scripts
+├── package.json                      # Build scripts (`npm run build`, `npm run check`)
 ├── plugin.json                       # Antigravity plugin manifest
-├── README.md
-├── assets/
-│   └── logo.svg                      # Plugin icon
+├── assets/logo.svg
+├── example/
+│   ├── generate_example_project.mjs  # Generates the 3-part example project into example/3d-output/
+│   └── 3d-output/
+│       ├── stl/                      # 01_desk_clamp_frame.stl, 02_sliding_keeper_jaw.stl, 03_locking_t_pin.stl
+│       └── project.html              # Interactive 5-step clamp assembly & quick-release walkthrough
 ├── skills/
-│   └── stl-preview/
-│       └── SKILL.md                  # Agent skill for emitting sidecar:// preview pills
+│   └── 3d-printing-project/
+│       ├── SKILL.md                  # Agent workflow instructions
+│       └── references/
+│           └── project_template.html # Canonical studio UI/UX template for project.html
 └── sidecars/
     └── stl_viewer/
-        ├── sidecar.json              # Sidecar runtime & auxiliary pane view config
-        ├── package.json              # ESM marker for main.mjs
-        ├── main.mjs                  # Minimal HTTP shim (serves public/ & streams .stl)
-        ├── src/                      # Modular frontend source
-        │   ├── main.js               # UI wiring, drag-and-drop, and silent file polling
-        │   ├── viewer.js             # Self-contained Three.js StlViewer component
-        │   ├── annotator.js          # 2D drawing overlay, 3D raycast picking & PNG export
-        │   └── api.js                # Sidecar fetch, annotation save & agent messaging
-        └── public/                   # Static runtime assets (zero-install for end users)
-            ├── index.html
-            ├── styles.css
-            └── bundle.js             # Pre-built classic IIFE bundle (Three.js + src/*)
+        ├── sidecar.json              # "3D Printing Project Viewer" auxiliary pane config
+        ├── main.mjs                  # Project state, live STL streaming & multi-view snapshot server
+        ├── src/                      # viewer.js, annotator.js, walkthrough_host.js, api.js, main.js
+        └── public/                   # index.html, styles.css, bundle.js, sdk-three.js
 ```
-
-> **Note:** `public/bundle.js` is committed so users can install the plugin without running `npm install`, and is bundled as a classic IIFE (`<script src="/bundle.js">`) because Antigravity serves sidecars under the custom `plugin://` scheme where ES module imports are restricted.
 
 ## Development
 
 ```bash
 npm install
-npm run build   # Bundle sidecars/stl_viewer/src/main.js -> public/bundle.js
-npm run watch   # Rebuild automatically on edits
-npm run check   # Verify main.mjs syntax and rebuild bundle.js
+npm run check                        # Syntax-check server & build bundle.js + sdk-three.js
+node example/generate_example_project.mjs
 ```
-
-## Local Installation
-
-Symlink or copy this folder into `~/.gemini/config/plugins/antigravity-3d-print`:
-
-```bash
-ln -s "$(pwd)" ~/.gemini/config/plugins/antigravity-3d-print
-```
-
-Antigravity discovers the plugin automatically without a restart.

@@ -1,10 +1,12 @@
 {
   "name": "antigravity-3d-print",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "private": true,
-  "description": "Antigravity plugin for previewing 3D-printable STL files in the auxiliary pane",
+  "description": "Antigravity plugin for 3D printing projects: multi-part STL inspection, 3D spatial annotation, and interactive Three.js assembly walkthroughs",
   "scripts": {
-    "build": "esbuild sidecars/stl_viewer/src/main.js --bundle --minify --format=iife --target=es2020 --outfile=sidecars/stl_viewer/public/bundle.js",
+    "build:viewer": "esbuild sidecars/stl_viewer/src/main.js --bundle --minify --format=iife --target=es2020 --outfile=sidecars/stl_viewer/public/bundle.js",
+    "build:sdk": "esbuild sidecars/stl_viewer/src/sdk_three_entry.js --bundle --minify --format=iife --target=es2020 --outfile=sidecars/stl_viewer/public/sdk-three.js",
+    "build": "npm run build:viewer && npm run build:sdk",
     "watch": "esbuild sidecars/stl_viewer/src/main.js --bundle --format=iife --target=es2020 --outfile=sidecars/stl_viewer/public/bundle.js --watch",
     "check": "node --check sidecars/stl_viewer/main.mjs && npm run build"
   },

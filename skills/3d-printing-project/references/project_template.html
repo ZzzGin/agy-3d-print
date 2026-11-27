@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{{PROJECT_TITLE}} — Walkthrough</title>
+  <link rel="stylesheet" href="/sdk-walkthrough.css" />
+  <script src="/sdk-three.js"></script>
+  <script src="/sdk-walkthrough.js"></script>
+</head>
+<body>
+  <script>
+    window.initProjectWalkthrough({
+      title: '{{PROJECT_TITLE}}',
+
+      // 1. Printable STL parts from ./stl/ (exported Z-up; engine auto-rotates -90 deg X into Three.js Y-up)
+      parts: [
+        // { id: 'base', label: '01 Base', file: 'stl/01_base.stl', color: '#3b82f6' },
+      ],
+
+      // 2. Ordered assembly / functional / disassembly steps (t scrubs continuously from 0 to steps.length - 1)
+      steps: [
+        {
+          phase: 'Overview',
+          title: 'Assembled Functional State',
+          desc: 'All printed parts assembled in their operating position.',
+          cam: { yaw: 0.65, pitch: 0.45, dist: 150, target: [0, 20, 0] },
+          callout: { pos: [0, 30, 0], text: 'Assembled Fit' },
+          highlights: [],
+        },
+      ],
+
+      // 3. Optional procedural context geometry (desk edge, pipe, cable, screws, etc.)
+      buildReferenceObjects(scene, meshesById, THREE) {
+        // Example: const ref = new THREE.Mesh(...); scene.add(ref); meshesById._ref = ref;
+      },
+
+      // 4. Continuous kinematic evaluation for t in [0 .. steps.length - 1]
+      //    state = { xray: boolean }; utils = { clamp, lerp, smooth01 }
+      evaluateTimeline(t, meshesById, state, { smooth01, lerp, clamp }) {
+        // Position, rotate, and fade parts smoothly across steps
+      },
+    });
+  </script>
+</body>
+</html>

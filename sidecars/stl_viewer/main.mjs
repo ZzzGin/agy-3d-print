@@ -1,9 +1,10 @@
 /**
- * Minimal STL Viewer Sidecar server.
+ * 3D Printing Project Viewer Sidecar server.
  *
- * Serves static viewer assets from public/, streams requested .stl files
- * read-only, resolves .stl files from the active Antigravity conversation,
- * and saves annotated 3D viewport PNG snapshots for the agent to inspect.
+ * Supports the standardized `<project>/3d-output/` structure:
+ *   - 3d-output/stl/*.stl     -> individual printable parts (Objects tab)
+ *   - 3d-output/project.html  -> Three.js assembly/functional walkthrough (Walkthrough tab)
+ *   - 3d-output/project.3mf   -> optional slicer plate file
  */
 import {
   closeSync,
@@ -18,7 +19,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, extname, isAbsolute, join, sep } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SidecarApp, Response } from 'sidecar_sdk';
 
@@ -26,12 +27,16 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = join(__dirname, 'public');
 const ID_RE = /^[0-9a-f-]{8,}$/i;
 const MAX_STL_BYTES = 100 * 1024 * 1024; // 100 MiB
+const MAX_HTML_BYTES = 20 * 1024 * 1024; // 20 MiB
 const MAX_PNG_BYTES = 15 * 1024 * 1024;  // 15 MiB
 const PNG_DATA_URL_PREFIX = 'data:image/png;base64,';
 
 const STATIC = {
   '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
   '/bundle.js': ['bundle.js', 'application/javascript; charset=utf-8'],
+  '/sdk-three.js': ['sdk-three.js', 'application/javascript; charset=utf-8'],
+  '/sdk-walkthrough.js': ['sdk-walkthrough.js', 'application/javascript; charset=utf-8'],
+  '/sdk-walkthrough.css': ['sdk-walkthrough.css', 'text/css; charset=utf-8'],
 };
 
 function safeStat(p) {
@@ -61,8 +66,21 @@ function findAppDataDirs() {
   return dirs;
 }
 
+function isAllowedPath(real) {
+  if (!real) return false;
+  const allowedRoots = [
+    safeRealpath(homedir()),
+    safeRealpath('/tmp'),
+    ...findAppDataDirs().map((d) => safeRealpath(d)),
+  ].filter(Boolean);
+
+  return allowedRoots.some((root) => {
+    const prefix = root.endsWith(sep) ? root : root + sep;
+    return real.startsWith(prefix);
+  });
+}
+
 function resolveAnnotationDir(conv) {
-  // Prefer the conversation's scratch/ dir so the agent can read_file without prompts
   if (conv && ID_RE.test(conv)) {
     for (const appData of findAppDataDirs()) {
       const convDir = join(appData, 'brain', conv);
@@ -81,24 +99,74 @@ function validateStlPath(target) {
   if (!target || typeof target !== 'string' || target.includes('\0')) return null;
   if (!isAbsolute(target) || extname(target).toLowerCase() !== '.stl') return null;
   const real = safeRealpath(target);
-  if (!real) return null;
+  if (!isAllowedPath(real)) return null;
   const st = safeStat(real);
   if (!st || !st.isFile() || st.size > MAX_STL_BYTES) return null;
-
-  const allowedRoots = [
-    safeRealpath(homedir()),
-    safeRealpath('/tmp'),
-    ...findAppDataDirs().map((d) => safeRealpath(d)),
-  ].filter(Boolean);
-
-  const inAllowed = allowedRoots.some((root) => {
-    const prefix = root.endsWith(sep) ? root : root + sep;
-    return real.startsWith(prefix);
-  });
-  return inAllowed ? { real, st } : null;
+  return { real, st };
 }
 
-// Extract .stl file paths created or referenced in the active conversation
+/**
+ * Given a candidate path (a project root, a `3d-output` dir, a `project.html`,
+ * or a `.stl` inside `3d-output/stl/`), infer the canonical `3d-output` dir if present.
+ */
+function inferProjectOutputDir(candidatePath) {
+  if (!candidatePath || typeof candidatePath !== 'string' || !isAbsolute(candidatePath)) return null;
+  const real = safeRealpath(candidatePath);
+  if (!isAllowedPath(real)) return null;
+  const st = safeStat(real);
+  if (!st) return null;
+
+  if (st.isDirectory()) {
+    if (basename(real) === '3d-output') return real;
+    const sub = join(real, '3d-output');
+    if (safeStat(sub)?.isDirectory()) return safeRealpath(sub);
+    if (basename(real) === 'stl' && basename(dirname(real)) === '3d-output') {
+      return dirname(real);
+    }
+    if (existsSync(join(real, 'project.html')) || safeStat(join(real, 'stl'))?.isDirectory()) {
+      return real;
+    }
+    return null;
+  }
+
+  // File path
+  const parent = dirname(real);
+  if (basename(real) === 'project.html') return parent;
+  if (basename(parent) === 'stl' && basename(dirname(parent)) === '3d-output') {
+    return dirname(parent);
+  }
+  if (basename(parent) === '3d-output') return parent;
+  return null;
+}
+
+function listProjectStls(outputDir) {
+  if (!outputDir) return [];
+  const stlDir = join(outputDir, 'stl');
+  const dirToScan = safeStat(stlDir)?.isDirectory() ? stlDir : outputDir;
+  let entries;
+  try { entries = readdirSync(dirToScan, { withFileTypes: true }); } catch { return []; }
+
+  const out = [];
+  for (const e of entries) {
+    if (e.name.startsWith('.') || !e.isFile() || extname(e.name).toLowerCase() !== '.stl') continue;
+    const full = join(dirToScan, e.name);
+    const checked = validateStlPath(full);
+    if (checked) {
+      out.push({
+        path: checked.real,
+        name: basename(checked.real),
+        dir: basename(dirname(checked.real)),
+        size: checked.st.size,
+        mtimeMs: Math.floor(checked.st.mtimeMs),
+      });
+    }
+  }
+  // Natural filename sort (01_..., 02_..., etc.)
+  out.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+  return out;
+}
+
+// Extract recent project output dirs & .stl paths from conversation transcript
 const transcriptCache = new Map();
 
 function readTailText(filePath, maxBytes = 4 * 1024 * 1024) {
@@ -115,29 +183,39 @@ function readTailText(filePath, maxBytes = 4 * 1024 * 1024) {
   }
 }
 
-function extractConversationStls(conv) {
-  if (!conv || !ID_RE.test(conv)) return [];
-  const byReal = new Map();
+function extractConversationContext(conv) {
+  if (!conv || !ID_RE.test(conv)) return { projectDirs: [], stlFiles: [] };
+  const stlByReal = new Map();
+  const projectDirs = [];
+  const seenProj = new Set();
 
-  const addIfValid = (p, order) => {
+  const recordProject = (p) => {
+    const dir = inferProjectOutputDir(p);
+    if (dir && !seenProj.has(dir)) {
+      seenProj.add(dir);
+      projectDirs.push(dir);
+    }
+  };
+
+  let seq = 0;
+  const addStl = (p) => {
+    recordProject(p);
     const checked = validateStlPath(p);
     if (!checked) return;
-    byReal.set(checked.real, {
+    stlByReal.set(checked.real, {
       path: checked.real,
       name: basename(checked.real),
       dir: basename(dirname(checked.real)),
       size: checked.st.size,
       mtimeMs: Math.floor(checked.st.mtimeMs),
-      order,
+      order: ++seq,
     });
   };
 
-  let seq = 0;
   for (const appData of findAppDataDirs()) {
     const convDir = join(appData, 'brain', conv);
     if (!existsSync(convDir)) continue;
 
-    // 1. Any .stl files inside brain/<conv> (excluding .system_generated)
     const walkBrain = (dir, depth) => {
       if (depth > 3) return;
       let entries;
@@ -146,33 +224,40 @@ function extractConversationStls(conv) {
         if (e.name.startsWith('.')) continue;
         const full = join(dir, e.name);
         if (e.isDirectory()) walkBrain(full, depth + 1);
-        else if (e.isFile() && extname(e.name).toLowerCase() === '.stl') addIfValid(full, ++seq);
+        else if (e.isFile() && extname(e.name).toLowerCase() === '.stl') addStl(full);
       }
     };
     walkBrain(convDir, 0);
 
-    // 2. Any .stl paths referenced in transcript.jsonl (cached by mtime + size)
     const trPath = join(convDir, '.system_generated', 'logs', 'transcript.jsonl');
     const st = safeStat(trPath);
     if (st && st.isFile()) {
       const key = `${st.mtimeMs}:${st.size}`;
-      let paths = transcriptCache.get(trPath)?.key === key ? transcriptCache.get(trPath).paths : null;
-      if (!paths) {
+      let cached = transcriptCache.get(trPath);
+      if (!cached || cached.key !== key) {
         const text = readTailText(trPath).replace(/\\\//g, '/').replace(/\\n/g, '\n');
-        const stlRe = /(\/[^\s"'`<>|(){}\[\]\\;,]+\.stl)\b/gi;
-        const found = [];
+        const stlPaths = [];
+        const projMatches = [];
         let m;
-        while ((m = stlRe.exec(text)) !== null) found.push(m[1]);
-        paths = found;
-        transcriptCache.set(trPath, { key, paths });
+        const stlRe = /(\/[^\s"'`<>|(){}\[\]\\;,]+\.stl)\b/gi;
+        while ((m = stlRe.exec(text)) !== null) stlPaths.push(m[1]);
+        const outDirRe = /(\/[^\s"'`<>|(){}\[\]\\;,]*\/3d-output)(?:\/project\.html|\b)/gi;
+        while ((m = outDirRe.exec(text)) !== null) projMatches.push(m[1]);
+        cached = { key, stlPaths, projMatches };
+        transcriptCache.set(trPath, cached);
       }
-      for (const p of paths) addIfValid(p, ++seq);
+      for (const p of cached.projMatches) recordProject(p);
+      for (const p of cached.stlPaths) addStl(p);
     }
   }
 
-  return [...byReal.values()]
+  // Newest mentioned project dir first
+  projectDirs.reverse();
+  const stlFiles = [...stlByReal.values()]
     .sort((a, b) => b.order - a.order || b.mtimeMs - a.mtimeMs)
     .map(({ order, ...rest }) => rest);
+
+  return { projectDirs, stlFiles };
 }
 
 const app = new SidecarApp();
@@ -190,16 +275,51 @@ for (const [route, [file, contentType]] of Object.entries(STATIC)) {
   }, 'GET');
 }
 
-app.api('/api/conversation-files', (data) => {
+app.api('/api/project-state', (data) => {
   const conv = data.conversationId || app.config.conversationId || '';
+  const reqProject = typeof data.project === 'string' ? data.project : '';
+  const reqFile = typeof data.file === 'string' ? data.file : '';
+
+  const ctx = extractConversationContext(conv);
+
+  // Determine active 3d-output directory (explicit ?project= > inferred from ?file= > latest in conversation)
+  const projectDir =
+    inferProjectOutputDir(reqProject) ||
+    inferProjectOutputDir(reqFile) ||
+    ctx.projectDirs[0] ||
+    null;
+
+  const projectName = projectDir
+    ? (basename(projectDir) === '3d-output' ? basename(dirname(projectDir)) : basename(projectDir))
+    : null;
+
+  const htmlPath = projectDir ? join(projectDir, 'project.html') : null;
+  const htmlStat = htmlPath ? safeStat(htmlPath) : null;
+  const hasWalkthrough = Boolean(htmlStat && htmlStat.isFile() && htmlStat.size <= MAX_HTML_BYTES);
+  const walkthroughMtime = hasWalkthrough ? Math.floor(htmlStat.mtimeMs) : 0;
+
+  const plate3mfPath = projectDir ? join(projectDir, 'project.3mf') : null;
+  const has3mf = Boolean(plate3mfPath && safeStat(plate3mfPath)?.isFile());
+
   const files = [];
   const seen = new Set();
+  const pushFile = (f) => {
+    if (f && !seen.has(f.path)) {
+      seen.add(f.path);
+      files.push(f);
+    }
+  };
 
-  if (typeof data.file === 'string' && data.file) {
-    const checked = validateStlPath(data.file);
+  // If a project 3d-output dir is active, list all parts in 3d-output/stl/ first in natural order
+  if (projectDir) {
+    for (const f of listProjectStls(projectDir)) pushFile(f);
+  }
+
+  // Also ensure any explicitly requested ?file= is present
+  if (reqFile) {
+    const checked = validateStlPath(reqFile);
     if (checked) {
-      seen.add(checked.real);
-      files.push({
+      pushFile({
         path: checked.real,
         name: basename(checked.real),
         dir: basename(dirname(checked.real)),
@@ -209,22 +329,69 @@ app.api('/api/conversation-files', (data) => {
     }
   }
 
-  for (const f of extractConversationStls(conv)) {
-    if (!seen.has(f.path)) {
-      seen.add(f.path);
-      files.push(f);
-    }
+  // Fallback to standalone conversation STLs only if no project output dir is active
+  if (!projectDir) {
+    for (const f of ctx.stlFiles) pushFile(f);
   }
 
-  const etag = files.map((f) => `${f.path}:${f.mtimeMs}:${f.size}`).join('|');
+  const etag = [
+    projectDir || '',
+    walkthroughMtime,
+    has3mf ? 1 : 0,
+    ...files.map((f) => `${f.path}:${f.mtimeMs}:${f.size}`),
+  ].join('|');
+
   if (data.etag && data.etag === etag) {
     return { conversationId: conv || null, unchanged: true, etag };
   }
-  return { conversationId: conv || null, files, etag };
+
+  return {
+    conversationId: conv || null,
+    projectDir,
+    projectName,
+    hasWalkthrough,
+    walkthroughMtime,
+    has3mf,
+    files,
+    etag,
+  };
+}, 'GET');
+
+// Backward-compatible alias
+app.api('/api/conversation-files', (data) => {
+  const conv = data.conversationId || app.config.conversationId || '';
+  const ctx = extractConversationContext(conv);
+  return { conversationId: conv || null, files: ctx.stlFiles };
+}, 'GET');
+
+app.api('/api/project-html', (data) => {
+  const dir = inferProjectOutputDir(data.dir);
+  if (!dir) return new Response('Project directory not found', { status: 404 });
+  const htmlPath = join(dir, 'project.html');
+  const st = safeStat(htmlPath);
+  if (!st || !st.isFile() || st.size > MAX_HTML_BYTES) {
+    return new Response('project.html not found', { status: 404 });
+  }
+  return new Response(readFileSync(htmlPath, 'utf-8'), {
+    contentType: 'text/html; charset=utf-8',
+    headers: { 'Cache-Control': 'no-store' },
+  });
 }, 'GET');
 
 app.api('/api/stl', (data) => {
-  const checked = validateStlPath(data.path);
+  let target = typeof data.path === 'string' ? data.path : '';
+  // Allow resolving relative paths inside an active 3d-output directory (e.g. `stl/01_base.stl`)
+  if (target && !isAbsolute(target) && typeof data.projectDir === 'string') {
+    const baseDir = inferProjectOutputDir(data.projectDir);
+    if (baseDir) {
+      const candidate = resolve(baseDir, target);
+      if (candidate.startsWith(baseDir + sep)) {
+        target = candidate;
+      }
+    }
+  }
+
+  const checked = validateStlPath(target);
   if (!checked) return new Response('not found', { status: 404 });
   try {
     return new Response(readFileSync(checked.real), {
@@ -250,7 +417,6 @@ app.api('/api/annotations', (data) => {
     ? basename(data.stlPath, extname(data.stlPath)).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 48)
     : 'model';
 
-  // Support multi-angle snapshots (`images: [{ imageDataUrl, viewLabel }]`) as well as single `imageDataUrl`
   const rawList = Array.isArray(data?.images) && data.images.length
     ? data.images
     : (typeof data?.imageDataUrl === 'string' ? [{ imageDataUrl: data.imageDataUrl }] : []);

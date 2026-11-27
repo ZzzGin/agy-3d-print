@@ -383,18 +383,10 @@ export class SpatialAnnotator {
     const ctx = out.getContext('2d');
 
     const dark = isDarkTheme();
-    const grad = ctx.createRadialGradient(
-      out.width * 0.5, out.height * 0.44, out.width * 0.05,
-      out.width * 0.5, out.height * 0.5, Math.max(out.width, out.height) * 0.75,
-    );
-    if (dark) {
-      grad.addColorStop(0, '#232b3b');
-      grad.addColorStop(1, '#0e1219');
-    } else {
-      grad.addColorStop(0, '#f8fafc');
-      grad.addColorStop(1, '#dae3f0');
-    }
-    ctx.fillStyle = grad;
+    const bgComputed = getComputedStyle(document.body).backgroundColor;
+    ctx.fillStyle = bgComputed && bgComputed !== 'rgba(0, 0, 0, 0)'
+      ? bgComputed
+      : (dark ? '#141618' : '#f7f7f8');
     ctx.fillRect(0, 0, out.width, out.height);
 
     ctx.drawImage(webglCanvas, 0, 0, out.width, out.height);

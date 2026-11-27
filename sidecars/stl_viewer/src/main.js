@@ -1,35 +1,69 @@
 /**
  * 3D Printing Project Viewer frontend entry point.
  *
- * Features:
- * - Zero-mode 3D spatial annotation (always-on orbit, Double-click to pin,
- *   Shift + Drag to paint 3D surface ink, camera fly-to bookmarks, and
- *   automatic multi-angle screenshot capture on submit)
- * - Clean Display popover menu & silent file-change auto-reload
+ * Styled in native Antigravity Day/Night theme tokens with two tabs:
+ * 1. Objects tab: vertical scrollable parts list + gray build plate +
+ *    3D spatial annotations + icon-only Config menu.
+ * 2. Walkthrough tab: sandboxed `3d-output/project.html` with left vertical
+ *    scroll timeline, vertical parts list, gesture hints, and shared top-right
+ *    Config menu (Auto-Cam, X-Ray, Reset).
  */
 import {
   currentConversationId,
-  fetchConversationFiles,
+  fetchProjectState,
   fetchStlBuffer,
   requestedFile,
+  requestedProject,
+  requestedTab,
   saveAnnotationSnapshots,
   sendMessageToAgent,
 } from './api.js';
 import { SpatialAnnotator } from './annotator.js';
 import { StlViewer } from './viewer.js';
+import { WalkthroughHost } from './walkthrough_host.js';
 
 const POLL_MS = 1500;
 const HIDDEN_POLL_MS = 10000;
 
 const $ = (id) => document.getElementById(id);
 
+const viewer = new StlViewer($('viewport'));
+
+const state = {
+  tab: requestedTab === 'walkthrough' ? 'walkthrough' : 'objects',
+  tabExplicitlyChosen: Boolean(requestedTab),
+  projectDir: '',
+  projectName: '',
+  hasWalkthrough: false,
+  walkthroughMtime: 0,
+  walkthroughAutoCam: true,
+  walkthroughXray: false,
+  files: [],
+  etag: '',
+  currentPath: requestedFile,
+  currentName: '',
+  currentMtime: 0,
+  localMode: false,
+  firstPoll: true,
+  menuOpen: false,
+  submitting: false,
+};
+
+const walkthrough = new WalkthroughHost($('walkthrough-frame'), {
+  onStateChange: ({ autoCam, xray }) => {
+    state.walkthroughAutoCam = autoCam;
+    state.walkthroughXray = xray;
+    $('btn-wk-autocam').classList.toggle('active', autoCam);
+    $('btn-wk-autocam').setAttribute('aria-checked', String(autoCam));
+    $('btn-wk-xray').classList.toggle('active', xray);
+    $('btn-wk-xray').setAttribute('aria-checked', String(xray));
+  },
+});
+
 // Sync :root[data-theme="dark"|"light"] with Antigravity host CSS variables
 function syncHostTheme() {
-  const rawBg = getComputedStyle(document.documentElement).getPropertyValue('--background').trim();
-  const bodyBg = document.body ? getComputedStyle(document.body).backgroundColor : '';
   const probe = document.createElement('span');
-  probe.style.cssText = 'position:absolute;visibility:hidden;';
-  probe.style.color = rawBg ? 'var(--background)' : (bodyBg || '#11141a');
+  probe.style.cssText = 'position:absolute;visibility:hidden;color:var(--background, #f7f7f8)';
   document.documentElement.appendChild(probe);
   const c = getComputedStyle(probe).color;
   probe.remove();
@@ -39,6 +73,7 @@ function syncHostTheme() {
     const [r, g, b] = nums.slice(0, 3).map((v) => v / scale);
     const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
     document.documentElement.dataset.theme = lum < 0.5 ? 'dark' : 'light';
+    walkthrough.syncTheme();
   }
 }
 syncHostTheme();
@@ -55,20 +90,6 @@ window.addEventListener('error', (e) => {
   $('file-title').textContent = `Error: ${e.message || 'Viewer failed'}`;
 });
 
-const viewer = new StlViewer($('viewport'));
-
-const state = {
-  files: [],
-  etag: '',
-  currentPath: requestedFile,
-  currentName: '',
-  currentMtime: 0,
-  localMode: false,
-  firstPoll: true,
-  menuOpen: false,
-  submitting: false,
-};
-
 let toastTimer = null;
 function showToast(msg) {
   const el = $('toast');
@@ -79,28 +100,119 @@ function showToast(msg) {
 }
 
 // ---------------------------------------------------------------------------
-// Display Popover Menu
+// Config Popover Menu (Context-sensitive for Objects vs Walkthrough tab)
 // ---------------------------------------------------------------------------
-function setDisplayMenuOpen(open) {
+function setConfigMenuOpen(open) {
   state.menuOpen = Boolean(open);
-  $('display-menu').classList.toggle('hidden', !state.menuOpen);
-  $('btn-display-menu').classList.toggle('open', state.menuOpen);
-  $('btn-display-menu').setAttribute('aria-expanded', String(state.menuOpen));
+  $('config-menu').classList.toggle('hidden', !state.menuOpen);
+  $('btn-config-menu').classList.toggle('open', state.menuOpen);
+  $('btn-config-menu').setAttribute('aria-expanded', String(state.menuOpen));
 }
 
 document.addEventListener('pointerdown', (e) => {
   if (!state.menuOpen) return;
-  if (!e.target.closest('.menu-anchor')) setDisplayMenuOpen(false);
+  if (!e.target.closest('.menu-anchor')) setConfigMenuOpen(false);
 });
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && state.menuOpen) {
-    setDisplayMenuOpen(false);
+    setConfigMenuOpen(false);
   }
 });
 
 // ---------------------------------------------------------------------------
-// 3D Spatial Annotations & Floating Dock
+// Tab Switching & Vertical Parts Panel
+// ---------------------------------------------------------------------------
+function formatPartLabel(filename) {
+  const raw = filename.replace(/\.stl$/i, '').replace(/^\d+[\s._-]*/, '');
+  const words = raw.split(/[_\s-]+/).filter(Boolean);
+  if (!words.length) return filename;
+  return words
+    .map((w) => (w.length <= 2 && /^[a-z0-9]+$/i.test(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)))
+    .join(' ');
+}
+
+function renderObjectsPartsList(files) {
+  const panel = $('objects-parts-panel');
+  const list = $('objects-parts-list');
+  const showPanel = !state.localMode && files.length > 0 && (Boolean(state.projectDir) || files.length > 1);
+  panel.classList.toggle('hidden', !showPanel);
+  if (!showPanel) return;
+
+  $('parts-panel-count').textContent = String(files.length);
+  list.textContent = '';
+
+  files.forEach((f, idx) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'part-row-btn' + (f.path === state.currentPath ? ' active' : '');
+    btn.title = f.name;
+
+    const idxSpan = document.createElement('span');
+    idxSpan.className = 'part-idx';
+    idxSpan.textContent = String(idx + 1).padStart(2, '0');
+
+    const nameSpan = document.createElement('span');
+    nameSpan.className = 'part-name';
+    nameSpan.textContent = formatPartLabel(f.name);
+
+    btn.append(idxSpan, nameSpan);
+    btn.addEventListener('click', () => loadFromServer(f, false));
+    list.appendChild(btn);
+  });
+}
+
+function updateHudForTab() {
+  const hasAnyContent = state.files.length > 0 || state.hasWalkthrough || state.localMode;
+  $('empty-state').classList.toggle('hidden', hasAnyContent);
+  $('model-pill').classList.toggle('hidden', !hasAnyContent);
+  $('hud-actions').classList.toggle('hidden', !hasAnyContent);
+
+  const showTabs = Boolean(state.projectDir || state.hasWalkthrough);
+  $('mode-tabs').classList.toggle('hidden', !showTabs);
+  $('objects-count').textContent = String(state.files.length);
+
+  const isWalk = state.tab === 'walkthrough' && showTabs;
+  $('objects-pane').classList.toggle('hidden', isWalk);
+  $('walkthrough-pane').classList.toggle('hidden', !isWalk);
+
+  $('tab-objects').classList.toggle('active', !isWalk);
+  $('tab-objects').setAttribute('aria-selected', String(!isWalk));
+  $('tab-walkthrough').classList.toggle('active', isWalk);
+  $('tab-walkthrough').setAttribute('aria-selected', String(isWalk));
+
+  // Switch active Config menu section to match current tab
+  $('config-objects-section').classList.toggle('hidden', isWalk);
+  $('config-walkthrough-section').classList.toggle('hidden', !isWalk);
+  $('walkthrough-empty').classList.toggle('hidden', !isWalk || state.hasWalkthrough);
+
+  if (isWalk) {
+    $('file-title').textContent = state.projectName || 'Project Walkthrough';
+    $('file-title').title = state.projectDir ? `${state.projectDir}/project.html` : '';
+  } else {
+    $('file-title').textContent = state.currentName || state.projectName || 'No STL loaded';
+    $('file-title').title = state.currentPath || state.currentName || '';
+    renderObjectsPartsList(state.files);
+    viewer.resize();
+    annotator.resize();
+  }
+}
+
+function setActiveTab(tabName, { userInitiated = false } = {}) {
+  if (userInitiated) state.tabExplicitlyChosen = true;
+  setConfigMenuOpen(false);
+  state.tab = tabName === 'walkthrough' ? 'walkthrough' : 'objects';
+  updateHudForTab();
+  if (state.tab === 'walkthrough' && state.hasWalkthrough && state.projectDir) {
+    const sig = `${state.walkthroughMtime}:${state.files.map((f) => f.mtimeMs).join(',')}`;
+    walkthrough.load(state.projectDir, sig).catch((err) => {
+      showToast(`Walkthrough error: ${err.message}`);
+    });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 3D Spatial Annotations & Floating Dock (Objects Tab)
 // ---------------------------------------------------------------------------
 const commentInputs = [];
 
@@ -126,7 +238,7 @@ function updateSubmitButton() {
 
 function renderCommentsList(items, { focusIndex = -1 } = {}) {
   const list = $('comments-list');
-  list.innerHTML = '';
+  list.textContent = '';
   commentInputs.length = 0;
 
   items.forEach((item, idx) => {
@@ -178,10 +290,7 @@ function renderCommentsList(items, { focusIndex = -1 } = {}) {
     del.textContent = '×';
     del.addEventListener('click', () => annotator.removeItem(idx));
 
-    row.appendChild(badge);
-    row.appendChild(input);
-    row.appendChild(viewTag);
-    row.appendChild(del);
+    row.append(badge, input, viewTag, del);
     list.appendChild(row);
 
     if (idx === focusIndex) {
@@ -211,10 +320,9 @@ function buildAgentPrompt(snapshots, imagePaths) {
 
   if (metrics?.dimensions) {
     const d = metrics.dimensions;
-    lines.push(`Model size: ${d.x.toFixed(1)} × ${d.y.toFixed(1)} × ${d.z.toFixed(1)} mm`);
+    lines.push(`Part size: ${d.x.toFixed(1)} × ${d.y.toFixed(1)} × ${d.z.toFixed(1)} mm`);
   }
 
-  // Map each item index to which view snapshot shows it clearly
   const itemToViewNum = new Map();
   lines.push('', 'Annotated view snapshots (inspect all with `read_file`):');
   snapshots.forEach((snap, vIdx) => {
@@ -246,7 +354,9 @@ function buildAgentPrompt(snapshots, imagePaths) {
     lines.push('', `Overall note: ${note}`);
   }
 
-  if (state.currentPath) {
+  if (state.projectDir) {
+    lines.push('', `After updating the CAD source, re-export affected STLs under \`${state.projectDir}/stl/\` and update \`${state.projectDir}/project.html\` if assembly geometry changed.`);
+  } else if (state.currentPath) {
     lines.push('', `After updating the CAD source and re-exporting \`${state.currentPath}\`, the viewer will auto-reload.`);
   }
 
@@ -298,39 +408,8 @@ async function submitAnnotations() {
 }
 
 // ---------------------------------------------------------------------------
-// Model loading & HUD updates
+// Objects Tab: Part Loading
 // ---------------------------------------------------------------------------
-function onModelLoaded(meta) {
-  const titleEl = $('file-title');
-  titleEl.textContent = meta.name || 'Model.stl';
-  titleEl.title = meta.path || meta.name || '';
-
-  $('empty-state').classList.add('hidden');
-  $('model-pill').classList.remove('hidden');
-  $('hud-actions').classList.remove('hidden');
-  syncDockVisibility();
-}
-
-function updateFilePicker(files) {
-  const sel = $('file-select');
-  const title = $('file-title');
-  if (files.length > 1) {
-    sel.innerHTML = '';
-    for (const f of files) {
-      const opt = document.createElement('option');
-      opt.value = f.path;
-      opt.textContent = f.name;
-      if (f.path === state.currentPath) opt.selected = true;
-      sel.appendChild(opt);
-    }
-    sel.classList.remove('hidden');
-    title.classList.add('hidden');
-  } else {
-    sel.classList.add('hidden');
-    title.classList.remove('hidden');
-  }
-}
-
 async function loadFromServer(fileEntry, preserveCamera = false) {
   try {
     const switchingFile = state.currentPath && state.currentPath !== fileEntry.path;
@@ -342,7 +421,8 @@ async function loadFromServer(fileEntry, preserveCamera = false) {
     state.currentPath = fileEntry.path;
     state.currentName = fileEntry.name;
     state.currentMtime = fileEntry.mtimeMs || 0;
-    onModelLoaded(fileEntry);
+    syncDockVisibility();
+    updateHudForTab();
     if (preserveCamera) showToast(`Reloaded ${fileEntry.name}`);
   } catch (err) {
     showToast(`Failed to load STL: ${err.message}`);
@@ -358,9 +438,9 @@ async function loadLocalFile(file) {
     state.currentPath = '';
     state.currentName = file.name;
     state.currentMtime = 0;
-    $('file-select').classList.add('hidden');
-    $('file-title').classList.remove('hidden');
-    onModelLoaded({ name: file.name });
+    state.tab = 'objects';
+    syncDockVisibility();
+    updateHudForTab();
     showToast(`Opened ${file.name}`);
   } catch (err) {
     showToast(`Failed to parse STL: ${err.message}`);
@@ -368,42 +448,54 @@ async function loadLocalFile(file) {
 }
 
 // ---------------------------------------------------------------------------
-// Silent background polling for file updates and newly generated STLs
+// Project State Polling & Auto-Reload
 // ---------------------------------------------------------------------------
 let pollTimer = null;
 
-async function pollFiles() {
+async function pollProject() {
   try {
     const conv = currentConversationId();
-    const data = await fetchConversationFiles({
+    const data = await fetchProjectState({
       conversationId: conv,
+      project: requestedProject,
       file: requestedFile,
       etag: state.etag,
     });
 
     if (data.unchanged) return;
     state.etag = data.etag || '';
+
     const prevFiles = state.files;
+    state.projectDir = data.projectDir || '';
+    state.projectName = data.projectName || '';
+    state.hasWalkthrough = Boolean(data.hasWalkthrough);
+    state.walkthroughMtime = data.walkthroughMtime || 0;
     state.files = data.files || [];
-
-    if (!state.localMode) updateFilePicker(state.files);
-
-    if (!state.files.length) {
-      if (conv) state.firstPoll = false;
-      return;
-    }
 
     if (state.firstPoll) {
       state.firstPoll = false;
-      const target = (requestedFile && state.files.find((f) => f.path === requestedFile)) || state.files[0];
-      if (target) {
-        await loadFromServer(target, false);
-        updateFilePicker(state.files);
+      if (!state.tabExplicitlyChosen && requestedProject && !requestedFile && state.hasWalkthrough) {
+        state.tab = 'walkthrough';
+      }
+      if (state.files.length > 0) {
+        const target = (requestedFile && state.files.find((f) => f.path === requestedFile)) || state.files[0];
+        if (target) await loadFromServer(target, false);
+      }
+      updateHudForTab();
+      if (state.tab === 'walkthrough' && state.hasWalkthrough && state.projectDir) {
+        const sig = `${state.walkthroughMtime}:${state.files.map((f) => f.mtimeMs).join(',')}`;
+        await walkthrough.load(state.projectDir, sig);
       }
       return;
     }
 
-    // Do not interrupt while the user has unsent 3D annotations on the model
+    updateHudForTab();
+
+    if (state.tab === 'walkthrough' && state.hasWalkthrough && state.projectDir) {
+      const sig = `${state.walkthroughMtime}:${state.files.map((f) => f.mtimeMs).join(',')}`;
+      await walkthrough.load(state.projectDir, sig);
+    }
+
     if (annotator.getItems().length > 0) return;
 
     if (state.currentPath) {
@@ -412,14 +504,16 @@ async function pollFiles() {
         await loadFromServer(cur, true);
         return;
       }
+    } else if (!state.localMode && state.files.length > 0) {
+      await loadFromServer(state.files[0], false);
+      return;
     }
 
-    if (!state.localMode) {
+    if (!state.localMode && !state.projectDir) {
       const prevPaths = new Set(prevFiles.map((f) => f.path));
       const added = state.files.find((f) => !prevPaths.has(f.path));
       if (added) {
         await loadFromServer(added, false);
-        updateFilePicker(state.files);
         showToast(`Loaded ${added.name}`);
       }
     }
@@ -430,10 +524,10 @@ async function pollFiles() {
 
 function schedulePoll() {
   clearTimeout(pollTimer);
-  const fastBoot = !state.currentPath && !currentConversationId();
+  const fastBoot = !state.currentPath && !state.projectDir && !currentConversationId();
   const delay = document.hidden ? HIDDEN_POLL_MS : (fastBoot ? 300 : POLL_MS);
   pollTimer = setTimeout(async () => {
-    await pollFiles();
+    await pollProject();
     schedulePoll();
   }, delay);
 }
@@ -441,12 +535,16 @@ function schedulePoll() {
 // ---------------------------------------------------------------------------
 // UI Event Bindings
 // ---------------------------------------------------------------------------
-$('file-select').addEventListener('change', (e) => {
-  const entry = state.files.find((f) => f.path === e.target.value);
-  if (entry) loadFromServer(entry, false);
+$('tab-objects').addEventListener('click', () => setActiveTab('objects', { userInitiated: true }));
+$('tab-walkthrough').addEventListener('click', () => setActiveTab('walkthrough', { userInitiated: true }));
+
+$('btn-toggle-parts').addEventListener('click', () => {
+  const collapsed = $('objects-parts-panel').classList.toggle('collapsed');
+  $('btn-toggle-parts').setAttribute('aria-expanded', String(!collapsed));
 });
 
-$('btn-display-menu').addEventListener('click', () => setDisplayMenuOpen(!state.menuOpen));
+$('btn-config-menu').addEventListener('click', () => setConfigMenuOpen(!state.menuOpen));
+
 $('btn-undo').addEventListener('click', () => annotator.undo());
 $('btn-clear-marks').addEventListener('click', () => annotator.clear());
 $('btn-submit-comments').addEventListener('click', () => submitAnnotations());
@@ -473,9 +571,7 @@ document.querySelectorAll('[data-shade]').forEach((btn) => {
 });
 
 document.querySelectorAll('[data-view]').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    viewer.setCameraView(btn.dataset.view);
-  });
+  btn.addEventListener('click', () => viewer.setCameraView(btn.dataset.view));
 });
 
 document.querySelectorAll('[data-plate]').forEach((btn) => {
@@ -490,6 +586,25 @@ $('btn-bbox').addEventListener('click', (e) => {
   e.currentTarget.classList.toggle('active', active);
   e.currentTarget.setAttribute('aria-checked', String(active));
   viewer.setBoundingBoxVisible(active);
+});
+
+// Walkthrough Config Menu Actions
+$('btn-wk-autocam').addEventListener('click', () => {
+  walkthrough.sendConfig({ autoCam: !state.walkthroughAutoCam });
+});
+
+$('btn-wk-xray').addEventListener('click', () => {
+  walkthrough.sendConfig({ xray: !state.walkthroughXray });
+});
+
+$('btn-wk-reset-view').addEventListener('click', () => {
+  walkthrough.sendConfig({ resetView: true });
+  setConfigMenuOpen(false);
+});
+
+$('btn-wk-restart').addEventListener('click', () => {
+  walkthrough.sendConfig({ restart: true });
+  setConfigMenuOpen(false);
 });
 
 // Drag and drop STL anywhere
@@ -515,8 +630,8 @@ wrap.addEventListener('drop', (e) => {
 });
 
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) pollFiles();
+  if (!document.hidden) pollProject();
   schedulePoll();
 });
 
-pollFiles().then(schedulePoll);
+pollProject().then(schedulePoll);
