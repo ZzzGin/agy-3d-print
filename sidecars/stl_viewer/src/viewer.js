@@ -620,10 +620,13 @@ export class StlViewer {
       // above the plate, far below depth-buffer precision, so relying on depth
       // would z-fight (flicker) while orbiting.
       depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: 3,
+      polygonOffsetUnits: 3,
     });
 
     const bedMesh = new THREE.Mesh(geo, mat);
-    bedMesh.position.y = -0.04;
+    bedMesh.position.y = -0.08;
     bedMesh.renderOrder = -2;
     this.plateGroup.add(bedMesh);
   }
@@ -925,9 +928,12 @@ export class StlViewer {
         depthWrite: false,
         toneMapped: false,
         opacity: this.dark ? 0.78 : 0.42,
+        polygonOffset: true,
+        polygonOffsetFactor: 2,
+        polygonOffsetUnits: 2,
       }),
     );
-    plane.position.set(minX + spanX / 2, -0.015, minZ + spanZ / 2);
+    plane.position.set(minX + spanX / 2, -0.04, minZ + spanZ / 2);
     plane.renderOrder = -1; // Always after the plate (-2), before any other transparent object
     plane.raycast = () => {};
     plane.visible = this.shadeMode !== 'wireframe';

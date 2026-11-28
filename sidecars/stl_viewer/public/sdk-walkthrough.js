@@ -593,8 +593,6 @@
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.04;
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFShadowMap;
 
     if (typeof window.RoomEnvironment === 'function') {
       try {
@@ -609,14 +607,6 @@
     const keyLight = new THREE.DirectionalLight(0xffffff, 1.3);
     keyLight.position.set(160, 260, 180);
     scene.add(keyLight);
-    // Weak dedicated shadow caster from the upper-left so the contact shadow lands in view
-    const shadowLight = new THREE.DirectionalLight(0xffffff, 0.25);
-    shadowLight.castShadow = true;
-    shadowLight.shadow.mapSize.set(2048, 2048);
-    shadowLight.shadow.bias = -0.0004;
-    shadowLight.shadow.normalBias = 0.03;
-    shadowLight.shadow.radius = 5;
-    scene.add(shadowLight, shadowLight.target);
     const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.45);
     rimLight.position.set(-180, 130, -150);
     scene.add(rimLight);
@@ -638,6 +628,7 @@
       const geom = await window.loadProjectSTL(part.file);
       geom.rotateX(-Math.PI / 2);
       geom.computeVertexNormals();
+      geom.computeBoundingBox();
       geom.computeBoundingSphere();
       if (geom.boundingSphere) {
         maxPartRadius = Math.max(maxPartRadius, geom.boundingSphere.radius || 0);
@@ -650,15 +641,15 @@
         metalness: 0.0,
         clearcoat: 0.28,
         clearcoatRoughness: 0.34,
-        transparent: true,
+        transparent: false,
         opacity: 1,
+        depthWrite: true,
         polygonOffset: true,
         polygonOffsetFactor: 1,
         polygonOffsetUnits: 1,
       });
       const mesh = new THREE.Mesh(geom, mat);
       mesh.name = part.id;
-      mesh.castShadow = true;
       scene.add(mesh);
       meshesById[part.id] = mesh;
 
@@ -749,10 +740,17 @@
           partLabel: `${humanizeKey(key)} (ref)`,
           partFile: '',
         });
+        // Keep translucent reference meshes in a stable renderOrder after opaque parts
+        if (obj.material?.transparent) {
+          obj.renderOrder = 1;
+        }
       }
     });
 
     const assemblyRadius = clamp(maxPartRadius * 1.25 || 55, 16, 260);
+    camera.near = Math.max(0.8, assemblyRadius * 0.03);
+    camera.far = Math.max(2500, assemblyRadius * 40);
+    camera.updateProjectionMatrix();
     const meshFeatures = new Map();
     for (const m of pickableMeshes) {
       if (meshMeta.get(m)?.isPart) {
@@ -863,36 +861,189 @@
 
     const floorGrid = new THREE.Mesh(
       new THREE.PlaneGeometry(floorSize, floorSize).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ map: makeFloorTexture(isDarkTheme()), transparent: true, depthWrite: false, toneMapped: false }),
+      new THREE.MeshBasicMaterial({
+        map: makeFloorTexture(isDarkTheme()),
+        transparent: true,
+        depthWrite: false,
+        toneMapped: false,
+        polygonOffset: true,
+        polygonOffsetFactor: 3,
+        polygonOffsetUnits: 3,
+      }),
     );
-    floorGrid.position.y = -0.05;
+    floorGrid.position.y = -0.12;
     // Fixed draw order for floor layers so per-frame distance sorting against
     // translucent reference objects (e.g. the ghost desk) never flips while orbiting
     floorGrid.renderOrder = -2;
     floorGrid.raycast = () => {};
     floorGroup.add(floorGrid);
 
+    // Bake one pre-blurred top-down shadow stamp per printable part at t=0, then
+    // composite smoothly onto a single floor CanvasTexture (zero PCF shadow-map flicker!).
+    const partShadowStamps = [];
+    {
+      const wA = new THREE.Vector3(), wB = new THREE.Vector3(), wC = new THREE.Vector3();
+      const tmpBox = new THREE.Box3();
+      for (const m of Object.values(meshesById)) {
+        if (!m || !meshMeta.get(m)?.isPart) continue;
+        const pos = m.geometry?.getAttribute('position');
+        if (!pos || pos.count < 3) continue;
+        if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+
+        tmpBox.copy(m.geometry.boundingBox).applyMatrix4(m.matrixWorld);
+        const height = Math.max(tmpBox.max.y - tmpBox.min.y, 0.5);
+        const pad = Math.max(8, assemblyRadius * 0.36);
+        const minX = tmpBox.min.x - pad;
+        const minZ = tmpBox.min.z - pad;
+        const spanX = tmpBox.max.x - tmpBox.min.x + pad * 2;
+        const spanZ = tmpBox.max.z - tmpBox.min.z + pad * 2;
+        const res = 192;
+        const scale = res / Math.max(spanX, spanZ);
+        const cw = Math.max(16, Math.ceil(spanX * scale));
+        const ch = Math.max(16, Math.ceil(spanZ * scale));
+
+        const drawPass = (maxY) => {
+          const c = document.createElement('canvas');
+          c.width = cw;
+          c.height = ch;
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = '#000';
+          ctx.beginPath();
+          const nTris = Math.floor(pos.count / 3);
+          for (let t = 0; t < nTris; t++) {
+            const i = t * 3;
+            wA.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+            wB.fromBufferAttribute(pos, i + 1).applyMatrix4(m.matrixWorld);
+            wC.fromBufferAttribute(pos, i + 2).applyMatrix4(m.matrixWorld);
+            if (Math.min(wA.y, wB.y, wC.y) > maxY) continue;
+            let ax = (wA.x - minX) * scale, az = (wA.z - minZ) * scale;
+            let bx = (wB.x - minX) * scale, bz = (wB.z - minZ) * scale;
+            const cx = (wC.x - minX) * scale, cz = (wC.z - minZ) * scale;
+            if ((bx - ax) * (cz - az) - (bz - az) * (cx - ax) < 0) {
+              [ax, bx] = [bx, ax];
+              [az, bz] = [bz, az];
+            }
+            ctx.moveTo(ax, az);
+            ctx.lineTo(bx, bz);
+            ctx.lineTo(cx, cz);
+            ctx.closePath();
+          }
+          ctx.fill();
+          return c;
+        };
+
+        const sil = drawPass(Infinity);
+        const foot = drawPass(tmpBox.min.y + Math.max(0.8, height * 0.16));
+        const stamp = document.createElement('canvas');
+        stamp.width = cw;
+        stamp.height = ch;
+        const sctx = stamp.getContext('2d');
+        const wideBlur = Math.max(4, Math.round(pad * scale * 0.5));
+        const tightBlur = Math.max(2, Math.round(pad * scale * 0.16));
+        sctx.filter = `blur(${wideBlur}px)`;
+        sctx.globalAlpha = 0.46;
+        sctx.drawImage(sil, 0, 0);
+        sctx.filter = `blur(${tightBlur}px)`;
+        sctx.globalAlpha = 0.62;
+        sctx.drawImage(foot, 0, 0);
+        sctx.filter = 'none';
+
+        partShadowStamps.push({
+          mesh: m,
+          stamp,
+          spanX,
+          spanZ,
+        });
+      }
+    }
+
+    const SHADOW_RES = 384;
+    const floorShadowCanvas = document.createElement('canvas');
+    floorShadowCanvas.width = SHADOW_RES;
+    floorShadowCanvas.height = SHADOW_RES;
+    const floorShadowCtx = floorShadowCanvas.getContext('2d');
+    const floorShadowTex = new THREE.CanvasTexture(floorShadowCanvas);
+    floorShadowTex.colorSpace = THREE.SRGBColorSpace;
+
     const shadowCatcher = new THREE.Mesh(
       new THREE.PlaneGeometry(floorSize, floorSize).rotateX(-Math.PI / 2),
-      new THREE.ShadowMaterial({ transparent: true, opacity: isDarkTheme() ? 0.36 : 0.17, depthWrite: false }),
+      new THREE.MeshBasicMaterial({
+        map: floorShadowTex,
+        transparent: true,
+        opacity: isDarkTheme() ? 0.72 : 0.38,
+        depthWrite: false,
+        toneMapped: false,
+        polygonOffset: true,
+        polygonOffsetFactor: 2,
+        polygonOffsetUnits: 2,
+      }),
     );
-    shadowCatcher.position.y = -0.02;
+    shadowCatcher.position.y = -0.06;
     shadowCatcher.renderOrder = -1;
-    shadowCatcher.receiveShadow = true;
     shadowCatcher.raycast = () => {};
     floorGroup.add(shadowCatcher);
 
-    {
-      const lightDir = new THREE.Vector3(-0.55, 1, 0.3).normalize();
-      const r = assemblyRadius;
-      shadowLight.position.copy(floorInfo.center).addScaledVector(lightDir, r * 4.5);
-      shadowLight.target.position.copy(floorInfo.center);
-      shadowLight.target.updateMatrixWorld();
-      const sc = shadowLight.shadow.camera;
-      const halfSpan = r * 2.4;
-      sc.left = -halfSpan; sc.right = halfSpan; sc.top = halfSpan; sc.bottom = -halfSpan;
-      sc.near = r * 0.4; sc.far = r * 11;
-      sc.updateProjectionMatrix();
+    const shadowBoxTmp = new THREE.Box3();
+    let lastShadowSig = '';
+
+    function updateFloorContactShadow() {
+      let sig = '';
+      for (const ps of partShadowStamps) {
+        const m = ps.mesh;
+        const op = m.visible ? clamp(m.material?.opacity ?? 1, 0, 1) : 0;
+        const e = m.matrixWorld.elements;
+        sig += `${op.toFixed(3)}:${e[12].toFixed(2)},${e[13].toFixed(2)},${e[14].toFixed(2)}|`;
+      }
+      if (sig === lastShadowSig) return;
+      lastShadowSig = sig;
+
+      floorShadowCtx.clearRect(0, 0, SHADOW_RES, SHADOW_RES);
+      const pxPerMm = SHADOW_RES / floorSize;
+      const floorMinX = floorInfo.center.x - floorSize * 0.5;
+      const floorMinZ = floorInfo.center.z - floorSize * 0.5;
+
+      for (const ps of partShadowStamps) {
+        const m = ps.mesh;
+        if (!m.visible) continue;
+        const op = clamp(m.material?.opacity ?? 1, 0, 1);
+        if (op < 0.02) continue;
+
+        shadowBoxTmp.copy(m.geometry.boundingBox).applyMatrix4(m.matrixWorld);
+        const cx = (shadowBoxTmp.min.x + shadowBoxTmp.max.x) * 0.5;
+        const cz = (shadowBoxTmp.min.z + shadowBoxTmp.max.z) * 0.5;
+        const lift = Math.max(0, shadowBoxTmp.min.y - floorInfo.y);
+
+        const spread = 1 + Math.min(0.42, lift / Math.max(42, assemblyRadius * 1.9));
+        const atten = 1 / (1 + lift / Math.max(36, assemblyRadius * 1.35));
+        const dw = ps.spanX * spread * pxPerMm;
+        const dh = ps.spanZ * spread * pxPerMm;
+        const dx = (cx + lift * 0.14 - floorMinX) * pxPerMm - dw * 0.5;
+        const dz = (cz + lift * 0.08 - floorMinZ) * pxPerMm - dh * 0.5;
+
+        floorShadowCtx.globalAlpha = op * atten * 0.78;
+        floorShadowCtx.drawImage(ps.stamp, dx, dz, dw, dh);
+      }
+      floorShadowCtx.globalAlpha = 1;
+      floorShadowTex.needsUpdate = true;
+    }
+
+    function syncPartMaterialsAndShadow(xrayActive) {
+      for (const pe of partEdges) {
+        const mat = pe.mesh.material;
+        const op = clamp(mat?.opacity ?? 1, 0, 1);
+        const wantTransparent = op < 0.995;
+        if (mat && mat.transparent !== wantTransparent) {
+          mat.transparent = wantTransparent;
+          mat.needsUpdate = true;
+        }
+        if (mat) {
+          mat.depthWrite = !wantTransparent;
+          pe.mesh.renderOrder = wantTransparent ? 1 : 0;
+        }
+        pe.lines.material.opacity = op * (xrayActive ? 0.9 : 0.6);
+        pe.lines.material.color.copy(xrayActive ? pe.xrayColor : pe.solidColor);
+      }
+      updateFloorContactShadow();
     }
 
     window.addEventListener('agy-theme-change', () => {
@@ -901,7 +1052,7 @@
       floorGrid.material.map = makeFloorTexture(dark);
       floorGrid.material.needsUpdate = true;
       if (old) old.dispose();
-      shadowCatcher.material.opacity = dark ? 0.36 : 0.17;
+      shadowCatcher.material.opacity = dark ? 0.72 : 0.38;
     });
 
     const state = {
@@ -2018,6 +2169,7 @@
         applyCameraFromSpherical(tempCam);
         scene.updateMatrixWorld(true);
         syncAnnotationWrappers();
+        syncPartMaterialsAndShadow(bm.xray);
         renderer.render(scene, camera);
         redrawBadges({ onlyUids: new Set(cluster.items.map((x) => x.uid)) });
 
@@ -2040,6 +2192,7 @@
       applyCameraFromSpherical(saved);
       scene.updateMatrixWorld(true);
       syncAnnotationWrappers();
+      syncPartMaterialsAndShadow(saved.xray);
       renderer.render(scene, camera);
       redrawBadges();
 
@@ -2538,13 +2691,7 @@
 
       scene.updateMatrixWorld(true);
       syncAnnotationWrappers();
-
-      for (const pe of partEdges) {
-        const op = pe.mesh.material?.opacity ?? 1;
-        pe.lines.material.opacity = op * (state.xray ? 0.9 : 0.6);
-        pe.lines.material.color.copy(state.xray ? pe.xrayColor : pe.solidColor);
-        pe.mesh.castShadow = op > 0.4;
-      }
+      syncPartMaterialsAndShadow(state.xray);
 
       const hlSet = new Set(steps[state.activeIdx]?.highlights || []);
       for (const [id, mesh] of Object.entries(meshesById)) {
