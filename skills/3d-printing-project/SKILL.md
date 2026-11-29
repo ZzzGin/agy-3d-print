@@ -32,8 +32,10 @@ project folder (`<project-root>/3d-output/`):
 ## Step-by-Step Execution
 
 ### Step 1: FDM Design-for-3D-Printing (DfAM) Planning
-Before writing any CAD code, read [references/fdm_dfam_rules.md](references/fdm_dfam_rules.md)
-and plan each part against these core FDM invariants:
+Before writing any CAD code, clarify any fundamental mechanical ambiguity (e.g.,
+spindle side-pull vs. coreless center-pull), read
+[references/fdm_dfam_rules.md](references/fdm_dfam_rules.md), and plan each part
+against these core FDM invariants:
 
 1. **Strength & Layer Orientation (`Z 向禁受拉 & 拉伸截面贴床`)**: Keep tensile,
    clamping, and cantilever snap-fit bending loads in the **XY plane** (along
@@ -55,11 +57,22 @@ and plan each part against these core FDM invariants:
    from vertical; crown horizontal side bores (`Ø > 4 mm`) with a **`45°`
    teardrop / gothic arch** so tops never droop; keep flat straight bridges
    `<= 15–20 mm`; use 2-step sequential bridging on inverted counterbores.
-4. **Mating Clearances (`单边间隙`)**:
+4. **Top-Surface Finish — Avoid `1°–20°` Shallow Slopes (`减少顶面小坡度阶梯纹`)**:
+   Do **not** make every top a boring flat slab, but **avoid `1°–20°` shallow
+   upward slopes** (`Δw = 0.20 / tan(θ)` creates rough concentric topographic
+   rings). Use **bimodal top angles**: pair **`0°` horizontal planes** (aligned
+   to `0.20 mm` multiples—great for sunken trays and stepped decks) with crisp
+   **`>= 30°–45°` bevels/chamfers/sculpted walls**, keep top edge fillets small
+   (`R <= 1.5 mm`), and print functional shallow wedges (`2°–20°`) on their side
+   so the ramp profile lies smoothly in **XY**.
+5. **Mating Clearances & Zero-Rattle Twist/Snap Locks (`精密公差与防松脱卡点`)**:
    - Press fit: `0.00–0.05 mm` per side (`ΔD = 0.0–0.1 mm`)
-   - Snug locating fit: `0.10–0.15 mm` per side (`ΔD = 0.2–0.3 mm`)
-   - Smooth sliding / removable pin: `0.20–0.28 mm` per side (`ΔD = 0.4–0.56 mm`)
-   - Print-in-place hinge: `0.30–0.40 mm` per side (`ΔD = 0.6–0.8 mm`)
+   - Precision snug / stationary lid / bayonet pilot (CoreXY PLA/PETG): **`0.10–0.12 mm` per side (`ΔD = 0.20–0.24 mm`)**—avoid `0.25+ mm`/side on stationary lids, which rattles!
+   - Smooth linear sliding / removable pin: `0.18–0.25 mm` per side (`ΔD = 0.36–0.50 mm`)
+   - Print-in-place hinge: `0.30–0.40 mm` per side (`ΔD = 0.60–0.80 mm`)
+   - For **twist-lock / bayonet joints**, never leave a flat `0.7+ mm` Z gap: combine a **progressive axial cam-wedge** (`0.30 -> 0.08 mm`), an **XY-hoop over-center click-detent bead + unstressed rest pocket** (zero static creep in PLA), and a rotational hard stop.
+6. **Crease-Aligned Smooth Meshing (`防折线且防卡顿网格预算`)**:
+   - Slicers cut `.stl` triangles literally without smoothing polylines: keep curved sweeps within **`<= 0.02–0.04 mm` chordal sag** and **`<= 1.5°–2.0°` tangent step**, track constant rib phase (`psi = theta + twist`) along helical fins, and place vertices directly on rib creases (`<= 25,000` tris/part, `<= 45,000` tris total) instead of uniform over-subdivision.
 
 ### Step 2: Generate Printable Part STLs (`3d-output/stl/`)
 - Write clean, parametric CAD source scripts in `<project-root>/`.
@@ -92,6 +105,11 @@ fill in `window.initProjectWalkthrough({...})` to create
   In `evaluateTimeline(t, meshesById, state, utils)`, rotate and translate each
   part from its print pose into its true assembled pose, and honor `state.xray`
   (`opacity` / `depthWrite`) on outer housings.
+- **Showcase concealed locking mechanisms**: Whenever parts lock via internal
+  bayonets, cam-wedges, snap-detents, or hidden keyways that are invisible from
+  outside, make the outer housing semi-transparent (`opacity: 0.24`) during the
+  engagement step in `evaluateTimeline` (in addition to manual `state.xray`) so
+  the user can visually confirm the locking geometry immediately.
 - Include procedural Three.js reference objects in `buildReferenceObjects`
   whenever real-world context (desk edge, wall, pipe, cable, fastener) clarifies
   how the printed assembly functions.
@@ -113,8 +131,9 @@ The verifier mathematically guarantees:
 - **Build-Plate & Anti-Warping Checks**: Resting flat on `Z = 0`, positive
   first-layer contact area, tip-over stability ratio, bottom-fillet curl check,
   and sharp-corner warping check.
-- **Discrete Morse Printability**: `0` mid-air local Z-minima cantilever islands,
-  plus steep sloped overhang (`> 52°`) and long unsupported bridge checks.
+- **Discrete Morse Printability & Surface Quality**: `0` mid-air local Z-minima
+  cantilever islands, steep sloped overhang (`> 52°`) and long unsupported
+  bridge checks, plus exposed shallow top-slope (`1°–20°`) stair-stepping detection.
 - **Swept-Path Anti-Tunneling & Assembly Order (`顺序与不穿墙保证`)**: Subdivides
   timeline `t` adaptively (`<= 1.5 mm` max displacement per sub-step) to prove
   **zero volumetric wall tunneling** during motion, and projects each entering
@@ -158,23 +177,87 @@ Once verification passes, include one clickable `sidecar://` pill in your reply:
 [Open in 3D Printing Project Viewer](sidecar://antigravity-3d-print/stl_viewer/?project=/absolute/path/to/<project-root>/3d-output)
 ```
 
-- Do **not** generate `3d-output/project.3mf` unless the user explicitly asks to
-  prepare a slicer plate.
+- Do **not** generate `3d-output/project.3mf` upfront during initial design unless
+  the user explicitly asks—when the user enters the **Print Plate** tab for the
+  first time, they will select their printer model, bed size, filament material,
+  and part copy counts and click **Generate 3MF Build Plate** to hand off to you.
+
+---
+
+## Generating & Updating `3d-output/project.3mf` (Print Plate Tab)
+
+When the user requests a `.3mf` build plate (either from the **Print Plate** tab
+setup form or in chat), use [scripts/pack_3mf_plate.mjs](scripts/pack_3mf_plate.mjs)
+to generate a standard multi-plate `.3mf` archive with embedded filament
+usage estimates (`Metadata/antigravity_plates.json` + `Metadata/model_settings.config`):
+
+```bash
+node <skill-dir>/scripts/pack_3mf_plate.mjs <project-root>/3d-output \
+  --printer "Bambu Lab P1S" \
+  --bed 256x256x256 \
+  --material PETG \
+  --infill 20 \
+  --walls 3
+```
+
+For per-part copy counts (`qty`), multi-material plate splitting, structural
+infill overrides (e.g., `40%` infill / `4` walls on load-bearing pins), or
+explicit `(plate, x, y, rotZ)` placements requested via 3D plate annotations,
+pass `--spec <scratch-dir>/plate_spec.json`:
+
+```json
+{
+  "printer": "Bambu Lab P1S",
+  "bed": [256, 256, 256],
+  "material": "PETG",
+  "infill": 20,
+  "walls": 3,
+  "gap": 8,
+  "margin": 8,
+  "parts": {
+    "01_desk_clamp_frame.stl": { "qty": 1, "material": "PETG", "infill": 25, "walls": 3 },
+    "02_sliding_keeper_jaw.stl": { "qty": 1, "material": "PETG", "infill": 25 },
+    "03_locking_t_pin.stl": { "qty": 2, "material": "PETG", "infill": 40, "walls": 4 }
+  }
+}
+```
+
+- Every item in `placements` (optional array `[{ "plate": 1, "x": 128, "y": 128, "rotZ": 90 }]`
+  on a part entry) uses bed coordinates `(0..bedW, 0..bedD)` mm.
+- Once `<project-root>/3d-output/project.3mf` is written, the **Print Plate** tab
+  auto-reloads live to render all plates and per-plate / per-object filament
+  grams & meters, and surface `[Open Print Plate](sidecar://antigravity-3d-print/stl_viewer/?project=/absolute/path/to/<project-root>/3d-output&tab=plate)`.
+- **Iterative Partial-Reprint Compensation (`局部重打省料补偿`)**: When the user has
+  already printed a heavy part (e.g., a `150+ g` body) and wants to tighten/loosen
+  fit or refine a mating cover/insert, proactively offer to keep the printed part's
+  interface dimensions unchanged, compensate tolerances on the smaller mating
+  part(s), and place **only the parts needing reprint on Plate 1** (archiving
+  already-printed parts on Plate 2).
+- **Slicer `.3mf` Overwrite & Custom Profile Safety (`防切片软件旧窗口覆盖`)**:
+  - Before overwriting an existing `.3mf`, check whether it was saved by Bambu
+    Studio / OrcaSlicer (`3D/Objects/*.model` + custom extruder/plate settings in
+    `Metadata/model_settings.config`). If the user customized colors/extruders in
+    their slicer, either sync updated mesh geometry directly into their slicer
+    `.3mf` alongside `3d-output/project.3mf` or preserve their plate assignments,
+    and remind them to close any stale open slicer window (**Don't Save**) before
+    opening the updated `.3mf` so the old window doesn't overwrite new meshes.
 
 ---
 
 ## Handling 3D Spatial Annotations from the Viewer
 
 Users can drop 3D pins (`Double-click`) and draw 3D surface ink (`Shift + Drag`)
-in **either** the **Objects** tab (individual STL inspection) **or** the
-**Walkthrough** tab (multi-step assembled context), and batch-submit them
-together. When you receive an annotation message:
+across all three tabs—**Objects** (individual STL inspection), **Walkthrough**
+(multi-step assembled context), and **Print Plate** (3MF build-plate layout &
+part copies)—and batch-submit them together. When you receive an annotation message:
 
 1. Call `read_file` on **every** listed snapshot PNG path to visually inspect
-   the `#1..#N` marks from each angle / step.
+   the `#1..#N` marks from each angle / step / plate.
 2. Cross-reference the visual marks with the target part's STL `(X, Y, Z) mm`
-   coordinates and assembly step context to update the parametric CAD script
-   and/or `project.html`.
-3. Re-export affected `.stl` file(s), update `project.html` if needed, and
-   **re-run `verify_stl_project.mjs`** to confirm watertightness and zero
-   assembly collisions. Both viewer tabs auto-reload automatically.
+   coordinates, assembly step context, or build-plate `(bedX, bedY) mm` position:
+   - For part geometry / tolerance changes: update the CAD script, re-export
+     affected `.stl` file(s), re-run `verify_stl_project.mjs`, and re-pack
+     `project.3mf` if `project.3mf` already exists.
+   - For build-plate layout / copy count / material / plate-splitting changes:
+     update the `--spec` JSON and re-run `pack_3mf_plate.mjs` to update `project.3mf`.
+   All viewer tabs auto-reload automatically.

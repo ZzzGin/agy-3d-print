@@ -58,6 +58,166 @@
       </div>
     </div>
 
+    <!-- TAB 3: Final Slicer Build Plate (3d-output/project.3mf + Filament Estimator + 3D Annotation) -->
+    <div id="plate-pane" class="pane-layer pane-inactive">
+      <div id="plate-viewport" class="viewport"></div>
+      <canvas id="plate-annotate-canvas" class="annotate-canvas"></canvas>
+
+      <!-- First-Time / Reconfigure 3MF Build Plate Setup Card -->
+      <div id="plate-setup-overlay" class="plate-setup-overlay">
+        <div class="plate-setup-card">
+          <div class="plate-setup-header">
+            <div class="plate-setup-title-wrap">
+              <span class="plate-step-kicker">FINAL STEP · SLICER HANDOFF</span>
+              <h2 class="plate-setup-title">Generate 3MF Build Plate</h2>
+            </div>
+            <button id="btn-plate-setup-cancel" class="comment-del hidden" type="button" title="Back to current plate" aria-label="Close setup">×</button>
+          </div>
+          <p class="plate-setup-desc">Choose your printer model and filament material — Antigravity will orient, pack across plates if needed, and build a slicer-ready <code>project.3mf</code>.</p>
+
+          <div class="plate-field-group">
+            <label class="menu-label" for="inp-printer-name">Printer Model &amp; Bed Size (mm)</label>
+            <div id="printer-presets" class="preset-chips" role="group" aria-label="Printer presets">
+              <button type="button" class="preset-chip active" data-printer="Bambu Lab P1S" data-bed="256,256,256">Bambu P1S / X1C · 256³</button>
+              <button type="button" class="preset-chip" data-printer="Bambu Lab A1 mini" data-bed="180,180,180">A1 mini · 180³</button>
+              <button type="button" class="preset-chip" data-printer="Bambu Lab H2D" data-bed="350,320,325">H2D · 350×320</button>
+              <button type="button" class="preset-chip" data-printer="Prusa MK4S" data-bed="250,210,220">Prusa MK4S · 250×210</button>
+              <button type="button" class="preset-chip" data-printer="Voron 2.4 350" data-bed="350,350,350">Voron · 350³</button>
+            </div>
+            <div class="printer-inputs-row">
+              <input id="inp-printer-name" class="plate-text-input" type="text" value="Bambu Lab P1S" placeholder="Printer model…">
+              <div class="bed-dims-inputs" title="Build volume W × D × H (mm)">
+                <input id="inp-bed-w" class="bed-dim-input" type="number" min="80" max="1000" value="256" aria-label="Bed width mm">
+                <span>×</span>
+                <input id="inp-bed-d" class="bed-dim-input" type="number" min="80" max="1000" value="256" aria-label="Bed depth mm">
+                <span>×</span>
+                <input id="inp-bed-h" class="bed-dim-input" type="number" min="80" max="1000" value="256" aria-label="Bed height mm">
+              </div>
+            </div>
+          </div>
+
+          <div class="plate-field-row">
+            <div class="plate-field-group flex-1">
+              <label class="menu-label" for="inp-plate-material">Filament Material</label>
+              <div class="material-selector-row">
+                <div id="material-presets" class="preset-chips">
+                  <button type="button" class="preset-chip" data-mat="PLA">PLA</button>
+                  <button type="button" class="preset-chip active" data-mat="PETG">PETG</button>
+                  <button type="button" class="preset-chip" data-mat="ASA">ASA</button>
+                  <button type="button" class="preset-chip" data-mat="ABS">ABS</button>
+                  <button type="button" class="preset-chip" data-mat="TPU">TPU</button>
+                </div>
+                <input id="inp-plate-material" class="plate-text-input mat-custom-input" type="text" value="PETG" placeholder="Custom…">
+              </div>
+            </div>
+
+            <div class="plate-field-group">
+              <span class="menu-label">Default Infill</span>
+              <div class="seg-group" role="group" aria-label="Default sparse infill">
+                <button type="button" class="seg-btn" data-setup-infill="15">15%</button>
+                <button type="button" class="seg-btn active" data-setup-infill="20">20%</button>
+                <button type="button" class="seg-btn" data-setup-infill="40">40%</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="plate-field-group">
+            <div class="plate-parts-label-row">
+              <span class="menu-label">Parts, Copies &amp; Per-Part Material</span>
+              <span id="setup-parts-summary" class="setup-parts-summary">0 parts</span>
+            </div>
+            <div id="plate-setup-parts" class="plate-setup-parts"></div>
+          </div>
+
+          <div class="plate-setup-footer">
+            <button id="btn-generate-3mf" class="generate-3mf-btn" type="button">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"/>
+                <path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/>
+              </svg>
+              <span id="btn-generate-3mf-label">Generate 3MF Build Plate</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Top-Left Plate Summary, Multi-Plate Switcher, Filament Estimator & Slicer Handoff -->
+      <section id="plate-summary-card" class="plate-summary-card hidden" aria-label="Build plate summary">
+        <div class="plate-card-top">
+          <div class="plate-printer-meta">
+            <span class="plate-kicker">READY FOR SLICER</span>
+            <h3 id="plate-printer-title" class="plate-printer-title">Bambu Lab P1S · 256 × 256 mm</h3>
+          </div>
+          <button id="btn-plate-reconfig" class="capsule-action" type="button" title="Change printer, material, or part copies">Configure</button>
+        </div>
+
+        <div id="plate-switcher" class="plate-switcher hidden" role="tablist" aria-label="Build plates"></div>
+
+        <div class="plate-filament-box">
+          <div class="filament-main-stats">
+            <div class="filament-stat">
+              <span class="filament-stat-val" id="plate-grams-val">0.0 g</span>
+              <span class="filament-stat-lbl" id="plate-grams-lbl">Est. Filament</span>
+            </div>
+            <div class="filament-divider"></div>
+            <div class="filament-stat">
+              <span class="filament-stat-val" id="plate-meters-val">0.00 m</span>
+              <span class="filament-stat-lbl" id="plate-profile-lbl">Ø1.75 mm · 20% infill</span>
+            </div>
+          </div>
+          <div id="plate-all-totals" class="plate-all-totals hidden"></div>
+
+          <div class="plate-infill-preview">
+            <span class="infill-preview-lbl">Preview Infill</span>
+            <div class="seg-group" role="group" aria-label="Preview infill percentage">
+              <button type="button" class="seg-btn" data-preview-infill="15">15%</button>
+              <button type="button" class="seg-btn active" data-preview-infill="20">20%</button>
+              <button type="button" class="seg-btn" data-preview-infill="40">40%</button>
+              <button type="button" class="seg-btn" data-preview-infill="100">100%</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="plate-handoff-actions">
+          <button id="btn-open-slicer" class="submit-btn plate-slicer-btn" type="button" title="Open project.3mf in your default 3D slicer (Bambu Studio, OrcaSlicer, PrusaSlicer)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>
+            </svg>
+            <span>Open in Slicer</span>
+          </button>
+          <button id="btn-download-3mf" class="plate-secondary-btn" type="button" title="Download project.3mf file">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+            <span>.3mf</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Right Panel: Per-Object Filament Usage Breakdown -->
+      <aside id="plate-items-panel" class="parts-panel plate-items-panel hidden" aria-label="Objects on active plate">
+        <button id="btn-toggle-plate-items" class="parts-panel-header" type="button" aria-expanded="true">
+          <span class="parts-header-title">
+            <span>Plate Objects</span>
+            <span id="plate-items-count" class="parts-count-badge">0</span>
+          </span>
+          <svg class="parts-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="6 9 12 15 18 9"/>
+          </svg>
+        </button>
+        <div id="plate-items-list" class="parts-panel-list"></div>
+      </aside>
+
+      <!-- Bottom-Right Gesture Hint for Print Plate -->
+      <div id="plate-gesture-hint" class="gesture-hint hidden">
+        <div class="hint-row"><kbd>Drag</kbd><span>Rotate plate</span></div>
+        <div class="hint-row"><kbd>Ctrl / Cmd + Drag</kbd><span>Pan view</span></div>
+        <div class="hint-row"><kbd>Scroll</kbd><span>Zoom in / out</span></div>
+        <div class="hint-row"><kbd>Double-click</kbd><span>Pin part or bed</span></div>
+        <div class="hint-row"><kbd>Shift + Drag</kbd><span>Draw layout ink</span></div>
+      </div>
+    </div>
+
     <!-- Shared Antigravity Top HUD -->
     <header class="hud-bar">
       <div id="model-pill" class="ag-pill model-pill hidden">
@@ -88,6 +248,13 @@
             <path d="M10 6.5h4a3 3 0 0 1 3 3V14"/><polyline points="14.5 11.5 17 14 19.5 11.5"/>
           </svg>
           <span>Walkthrough</span>
+        </button>
+        <button type="button" role="tab" id="tab-plate" class="mode-tab" data-tab="plate" aria-selected="false">
+          <svg class="tab-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 17l9 4 9-4"/><path d="M3 12l9 4 9-4"/><polygon points="12 3 3 7 12 11 21 7 12 3"/>
+          </svg>
+          <span>Print Plate</span>
+          <span id="plate-tab-badge" class="tab-badge hidden">1</span>
         </button>
       </nav>
 
@@ -185,6 +352,16 @@
                 <span>Restart Walkthrough</span>
               </button>
             </div>
+
+            <!-- Print Plate Tab Config Section -->
+            <div id="config-plate-section" class="config-group hidden">
+              <button type="button" id="btn-plate-reset-cam" class="menu-action-row">
+                <span>Reset Plate Camera</span>
+              </button>
+              <button type="button" id="btn-plate-menu-reconfig" class="menu-action-row">
+                <span>Printer &amp; Material Setup…</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -258,7 +435,7 @@
 
     <!-- Drag-drop overlay -->
     <div id="drop-overlay" class="drop-overlay hidden">
-      <div class="drop-box">Drop <code>.stl</code> file to preview</div>
+      <div class="drop-box">Drop <code>.stl</code> or <code>.3mf</code> file to preview</div>
     </div>
 
     <!-- Toast -->

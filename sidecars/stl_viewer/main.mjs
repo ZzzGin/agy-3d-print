@@ -6,6 +6,7 @@
  *   - 3d-output/project.html  -> Three.js assembly/functional walkthrough (Walkthrough tab)
  *   - 3d-output/project.3mf   -> optional slicer plate file
  */
+import { execFile } from 'node:child_process';
 import {
   closeSync,
   existsSync,
@@ -15,7 +16,9 @@ import {
   readdirSync,
   readSync,
   realpathSync,
+  renameSync,
   statSync,
+  watchFile,
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
@@ -27,6 +30,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = join(__dirname, 'public');
 const ID_RE = /^[0-9a-f-]{8,}$/i;
 const MAX_STL_BYTES = 100 * 1024 * 1024; // 100 MiB
+const MAX_3MF_BYTES = 150 * 1024 * 1024; // 150 MiB
 const MAX_HTML_BYTES = 20 * 1024 * 1024; // 20 MiB
 const MAX_PNG_BYTES = 15 * 1024 * 1024;  // 15 MiB
 const PNG_DATA_URL_PREFIX = 'data:image/png;base64,';
@@ -95,6 +99,101 @@ function resolveAnnotationDir(conv) {
   return join('/tmp', 'antigravity-stl-annotations');
 }
 
+function resolvePreferencesPath() {
+  if (process.env.ANTIGRAVITY_EXECUTABLE_DATA_DIR) {
+    return join(process.env.ANTIGRAVITY_EXECUTABLE_DATA_DIR, 'preferences.json');
+  }
+  const cfgDir = join(homedir(), '.gemini', 'config');
+  if (existsSync(cfgDir)) {
+    return join(cfgDir, 'antigravity-3d-print-preferences.json');
+  }
+  return join('/tmp', 'antigravity-3d-print-preferences.json');
+}
+
+function sanitizePrinterSpec(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 80) : '';
+  const bedW = Math.max(80, Math.min(1000, Math.round(Number(raw.bedW) || 0)));
+  const bedD = Math.max(80, Math.min(1000, Math.round(Number(raw.bedD) || 0)));
+  const bedH = Math.max(80, Math.min(1000, Math.round(Number(raw.bedH) || 0)));
+  if (!name || !Number.isFinite(bedW) || !Number.isFinite(bedD) || !Number.isFinite(bedH)) return null;
+  return { name, bedW, bedD, bedH };
+}
+
+function readUserPreferences() {
+  const prefPath = resolvePreferencesPath();
+  try {
+    if (!existsSync(prefPath)) return {};
+    const parsed = JSON.parse(readFileSync(prefPath, 'utf-8'));
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeUserPreferences(patch) {
+  const prev = readUserPreferences();
+  const next = { ...prev };
+
+  if (patch && typeof patch === 'object') {
+    const pr = sanitizePrinterSpec(patch.printer);
+    if (pr) next.printer = pr;
+
+    if (Array.isArray(patch.customPrinters)) {
+      const seen = new Set();
+      const list = [];
+      for (const item of patch.customPrinters) {
+        const clean = sanitizePrinterSpec(item);
+        if (!clean) continue;
+        const key = `${clean.name.toLowerCase()}|${clean.bedW}x${clean.bedD}x${clean.bedH}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        list.push(clean);
+        if (list.length >= 8) break;
+      }
+      next.customPrinters = list;
+    }
+
+    if (typeof patch.material === 'string' && patch.material.trim()) {
+      next.material = patch.material.trim().slice(0, 32);
+    }
+
+    if (patch.infillPct !== undefined) {
+      const inf = Math.round(Number(patch.infillPct));
+      if (Number.isFinite(inf) && inf >= 0 && inf <= 100) next.infillPct = inf;
+    }
+
+    if (patch.viewer && typeof patch.viewer === 'object') {
+      const prevViewer = prev.viewer && typeof prev.viewer === 'object' ? prev.viewer : {};
+      const v = { ...prevViewer };
+      const pv = patch.viewer;
+      if (pv.plateSize !== undefined && [0, 180, 256, 350].includes(Number(pv.plateSize))) {
+        v.plateSize = Number(pv.plateSize);
+      }
+      if (typeof pv.showEdges === 'boolean') v.showEdges = pv.showEdges;
+      if (typeof pv.showBbox === 'boolean') v.showBbox = pv.showBbox;
+      if (typeof pv.shadeMode === 'string' && ['solid', 'wireframe', 'xray'].includes(pv.shadeMode)) {
+        v.shadeMode = pv.shadeMode;
+      }
+      if (typeof pv.drawColor === 'string' && /^#[0-9a-f]{6}$/i.test(pv.drawColor)) {
+        v.drawColor = pv.drawColor;
+      }
+      if (typeof pv.partsCollapsed === 'boolean') v.partsCollapsed = pv.partsCollapsed;
+      if (typeof pv.plateItemsCollapsed === 'boolean') v.plateItemsCollapsed = pv.plateItemsCollapsed;
+      if (typeof pv.walkthroughAutoCam === 'boolean') v.walkthroughAutoCam = pv.walkthroughAutoCam;
+      next.viewer = v;
+    }
+  }
+
+  next.updatedAt = new Date().toISOString();
+  const prefPath = resolvePreferencesPath();
+  mkdirSync(dirname(prefPath), { recursive: true });
+  const tmpPath = `${prefPath}.tmp`;
+  writeFileSync(tmpPath, JSON.stringify(next, null, 2), 'utf-8');
+  renameSync(tmpPath, prefPath);
+  return next;
+}
+
 function validateStlPath(target) {
   if (!target || typeof target !== 'string' || target.includes('\0')) return null;
   if (!isAbsolute(target) || extname(target).toLowerCase() !== '.stl') return null;
@@ -123,7 +222,11 @@ function inferProjectOutputDir(candidatePath) {
     if (basename(real) === 'stl' && basename(dirname(real)) === '3d-output') {
       return dirname(real);
     }
-    if (existsSync(join(real, 'project.html')) || safeStat(join(real, 'stl'))?.isDirectory()) {
+    if (
+      existsSync(join(real, 'project.html')) ||
+      existsSync(join(real, 'project.3mf')) ||
+      safeStat(join(real, 'stl'))?.isDirectory()
+    ) {
       return real;
     }
     return null;
@@ -131,7 +234,7 @@ function inferProjectOutputDir(candidatePath) {
 
   // File path
   const parent = dirname(real);
-  if (basename(real) === 'project.html') return parent;
+  if (basename(real) === 'project.html' || basename(real) === 'project.3mf') return parent;
   if (basename(parent) === 'stl' && basename(dirname(parent)) === '3d-output') {
     return dirname(parent);
   }
@@ -239,9 +342,9 @@ function extractConversationContext(conv) {
         const stlPaths = [];
         const projMatches = [];
         let m;
-        const stlRe = /(\/[^\s"'`<>|(){}\[\]\\;,]+\.stl)\b/gi;
+        const stlRe = /(\/[^\s"'`<>|(){}\[\]\\;,?=&]+\.stl)\b/gi;
         while ((m = stlRe.exec(text)) !== null) stlPaths.push(m[1]);
-        const outDirRe = /(\/[^\s"'`<>|(){}\[\]\\;,]*\/3d-output)(?:\/project\.html|\b)/gi;
+        const outDirRe = /(\/[^\s"'`<>|(){}\[\]\\;,?=&]*\/3d-output)(?:\/project\.(?:html|3mf)|\b)/gi;
         while ((m = outDirRe.exec(text)) !== null) projMatches.push(m[1]);
         cached = { key, stlPaths, projMatches };
         transcriptCache.set(trPath, cached);
@@ -299,7 +402,10 @@ app.api('/api/project-state', (data) => {
   const walkthroughMtime = hasWalkthrough ? Math.floor(htmlStat.mtimeMs) : 0;
 
   const plate3mfPath = projectDir ? join(projectDir, 'project.3mf') : null;
-  const has3mf = Boolean(plate3mfPath && safeStat(plate3mfPath)?.isFile());
+  const plate3mfStat = plate3mfPath ? safeStat(plate3mfPath) : null;
+  const has3mf = Boolean(plate3mfStat && plate3mfStat.isFile() && plate3mfStat.size <= MAX_3MF_BYTES);
+  const plate3mfMtime = has3mf ? Math.floor(plate3mfStat.mtimeMs) : 0;
+  const plate3mfSize = has3mf ? plate3mfStat.size : 0;
 
   const files = [];
   const seen = new Set();
@@ -337,7 +443,7 @@ app.api('/api/project-state', (data) => {
   const etag = [
     projectDir || '',
     walkthroughMtime,
-    has3mf ? 1 : 0,
+    `${has3mf ? 1 : 0}:${plate3mfMtime}:${plate3mfSize}`,
     ...files.map((f) => `${f.path}:${f.mtimeMs}:${f.size}`),
   ].join('|');
 
@@ -352,6 +458,9 @@ app.api('/api/project-state', (data) => {
     hasWalkthrough,
     walkthroughMtime,
     has3mf,
+    plate3mfMtime,
+    plate3mfSize,
+    plate3mfPath: has3mf ? plate3mfPath : null,
     files,
     etag,
   };
@@ -377,6 +486,49 @@ app.api('/api/project-html', (data) => {
     headers: { 'Cache-Control': 'no-store' },
   });
 }, 'GET');
+
+app.api('/api/project-3mf', (data) => {
+  const dir = inferProjectOutputDir(data.dir);
+  if (!dir) return new Response('Project directory not found', { status: 404 });
+  const p3mf = join(dir, 'project.3mf');
+  const real = safeRealpath(p3mf);
+  if (!real || !isAllowedPath(real)) return new Response('project.3mf not found', { status: 404 });
+  const st = safeStat(real);
+  if (!st || !st.isFile() || st.size > MAX_3MF_BYTES) {
+    return new Response('project.3mf not found', { status: 404 });
+  }
+  return new Response(readFileSync(real), {
+    contentType: 'model/3mf',
+    headers: {
+      'Cache-Control': 'no-store',
+      'X-3MF-Mtime': String(Math.floor(st.mtimeMs)),
+      'X-3MF-Size': String(st.size),
+    },
+  });
+}, 'GET');
+
+app.api('/api/open-in-slicer', async (data) => {
+  const dir = inferProjectOutputDir(data?.dir);
+  if (!dir) return new Response('Project directory not found', { status: 404 });
+  const p3mf = join(dir, 'project.3mf');
+  const real = safeRealpath(p3mf);
+  if (!real || !isAllowedPath(real)) return new Response('project.3mf not found', { status: 404 });
+  const st = safeStat(real);
+  if (!st || !st.isFile()) return new Response('project.3mf not found', { status: 404 });
+
+  await new Promise((resolveOpen, rejectOpen) => {
+    const cb = (err) => (err ? rejectOpen(err) : resolveOpen());
+    if (process.platform === 'darwin') {
+      execFile('open', [real], cb);
+    } else if (process.platform === 'win32') {
+      execFile('cmd', ['/c', 'start', '', real], cb);
+    } else {
+      execFile('xdg-open', [real], cb);
+    }
+  });
+
+  return { ok: true, path: real };
+}, 'POST');
 
 app.api('/api/stl', (data) => {
   let target = typeof data.path === 'string' ? data.path : '';
@@ -443,5 +595,24 @@ app.api('/api/annotations', (data) => {
 
   return { ok: true, imagePath: imagePaths[0], imagePaths };
 }, 'POST');
+
+app.api('/api/preferences', () => {
+  return { ok: true, preferences: readUserPreferences() };
+}, 'GET');
+
+app.api('/api/preferences', (data) => {
+  try {
+    const saved = writeUserPreferences(data || {});
+    return { ok: true, preferences: saved };
+  } catch (err) {
+    return new Response(`Failed to save preferences: ${err.message}`, { status: 500 });
+  }
+}, 'POST');
+
+// Auto-restart via sidecar `restart_policy: "always"` if main.mjs is updated on disk
+const selfPath = fileURLToPath(import.meta.url);
+watchFile(selfPath, { interval: 1500 }, (curr, prev) => {
+  if (curr.mtimeMs !== prev.mtimeMs) process.exit(0);
+});
 
 app.run();

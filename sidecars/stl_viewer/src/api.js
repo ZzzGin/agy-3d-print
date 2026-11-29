@@ -44,6 +44,26 @@ export async function fetchProjectHtml(projectDir, cacheBust) {
   return res.text();
 }
 
+export async function fetchProject3mfBuffer(projectDir, cacheBust) {
+  const qs = new URLSearchParams({ dir: projectDir, t: String(cacheBust || Date.now()) });
+  const res = await sidecarFetch(`/api/project-3mf?${qs.toString()}`, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.arrayBuffer();
+}
+
+export async function openProject3mfInSlicer(projectDir) {
+  const res = await sidecarFetch('/api/open-in-slicer', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ dir: projectDir }),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(text || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
 let cachedSdkAssets = null;
 export async function fetchWalkthroughSdkAssets() {
   if (cachedSdkAssets) return cachedSdkAssets;
@@ -75,4 +95,65 @@ export async function sendMessageToAgent(message) {
     return window.sidecar.agent.sendMessage(message, convId || undefined);
   }
   throw new Error('Sidecar agent messaging is unavailable in standalone mode');
+}
+
+const LOCAL_PREFS_KEY = 'ag3d_user_preferences_v1';
+
+function readLocalPrefsFallback() {
+  try {
+    const raw = localStorage.getItem(LOCAL_PREFS_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalPrefsFallback(prefs) {
+  try {
+    localStorage.setItem(LOCAL_PREFS_KEY, JSON.stringify(prefs || {}));
+  } catch {
+    // Ignore storage quota / sandbox restrictions
+  }
+}
+
+export function getCachedPreferencesSync() {
+  return readLocalPrefsFallback();
+}
+
+export async function fetchUserPreferences() {
+  try {
+    const res = await sidecarFetch('/api/preferences', { cache: 'no-store' });
+    if (!res.ok) return readLocalPrefsFallback();
+    const data = await res.json();
+    const prefs = data?.preferences && typeof data.preferences === 'object' ? data.preferences : {};
+    if (Object.keys(prefs).length > 0) writeLocalPrefsFallback(prefs);
+    return Object.keys(prefs).length > 0 ? prefs : readLocalPrefsFallback();
+  } catch {
+    return readLocalPrefsFallback();
+  }
+}
+
+export async function saveUserPreferences(patch) {
+  const mergedLocal = {
+    ...readLocalPrefsFallback(),
+    ...patch,
+    viewer: { ...(readLocalPrefsFallback().viewer || {}), ...(patch?.viewer || {}) },
+  };
+  writeLocalPrefsFallback(mergedLocal);
+  try {
+    const res = await sidecarFetch('/api/preferences', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch || {}),
+    });
+    if (!res.ok) return mergedLocal;
+    const data = await res.json();
+    if (data?.preferences) {
+      writeLocalPrefsFallback(data.preferences);
+      return data.preferences;
+    }
+  } catch {
+    // Keep localStorage fallback if backend hasn't reloaded yet
+  }
+  return mergedLocal;
 }

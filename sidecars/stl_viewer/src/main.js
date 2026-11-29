@@ -9,17 +9,23 @@
  */
 import {
   currentConversationId,
+  fetchProject3mfBuffer,
   fetchProjectState,
   fetchStlBuffer,
+  fetchUserPreferences,
+  getCachedPreferencesSync,
+  openProject3mfInSlicer,
   requestedFile,
   requestedProject,
   requestedTab,
   saveAnnotationSnapshots,
+  saveUserPreferences,
   sendMessageToAgent,
 } from './api.js';
 import { SpatialAnnotator } from './annotator.js';
 import { AxisGizmo } from './axis_gizmo.js';
 import { SpatialMeasurer } from './measurer.js';
+import { computeFilamentEstimate, PlateStage } from './plate_viewer.js';
 import { StlViewer } from './viewer.js';
 import { WalkthroughHost } from './walkthrough_host.js';
 
@@ -40,7 +46,7 @@ const unifiedAnnotations = [];
 const inputByUid = new Map();
 
 const state = {
-  tab: requestedTab === 'walkthrough' ? 'walkthrough' : 'objects',
+  tab: requestedTab === 'walkthrough' ? 'walkthrough' : (requestedTab === 'plate' ? 'plate' : 'objects'),
   tabExplicitlyChosen: Boolean(requestedTab),
   projectDir: '',
   projectName: '',
@@ -48,6 +54,23 @@ const state = {
   walkthroughMtime: 0,
   walkthroughAutoCam: true,
   walkthroughXray: false,
+  has3mf: false,
+  plate3mfMtime: 0,
+  loaded3mfSig: '',
+  plateBuffer: null,
+  plateManifest: null,
+  plateSetupOpen: false,
+  plateGenerating: false,
+  plateSetupInfill: 20,
+  platePreviewInfill: null, // null = use manifest's per-part infill
+  partSetupPrefs: new Map(), // fileName -> { qty, material }
+  hasSavedPrinterPref: false,
+  customPrinters: [],
+  preferredPrinter: { name: 'Bambu Lab P1S', bedW: 256, bedD: 256, bedH: 256 },
+  preferredMaterial: 'PETG',
+  preferredInfill: 20,
+  preferredAutoCam: true,
+  wkNeedsInitialAutoCamSync: true,
   drawColor: '#ef4444',
   files: [],
   etag: '',
@@ -75,6 +98,13 @@ function formatPartLabel(filename) {
 
 const walkthrough = new WalkthroughHost($('walkthrough-frame'), {
   onStateChange: ({ autoCam, xray }) => {
+    if (state.wkNeedsInitialAutoCamSync) {
+      state.wkNeedsInitialAutoCamSync = false;
+      if (state.preferredAutoCam !== autoCam) {
+        walkthrough.sendConfig({ autoCam: state.preferredAutoCam });
+        return;
+      }
+    }
     state.walkthroughAutoCam = autoCam;
     state.walkthroughXray = xray;
     $('btn-wk-autocam').classList.toggle('active', autoCam);
@@ -106,6 +136,7 @@ const walkthrough = new WalkthroughHost($('walkthrough-frame'), {
   },
   onWalkthroughReset: () => {
     // Only triggered when project.html / STLs actually reloaded from disk
+    state.wkNeedsInitialAutoCamSync = true;
     state.wkMeasureStatus = { count: 0, readout: '' };
     updateMeasureUi();
     let changed = false;
@@ -147,11 +178,39 @@ const annotator = new SpatialAnnotator($('annotate-canvas'), viewer, {
   },
   onSelectUid: (uid) => {
     walkthrough.sendAnnotCommand({ action: 'select', uid: '' });
+    plateStage.setSelectedUid('');
     const inp = inputByUid.get(uid);
     if (inp) {
       inp.focus();
       inp.scrollIntoView({ block: 'nearest' });
     }
+  },
+});
+
+const plateStage = new PlateStage($('plate-viewport'), $('plate-annotate-canvas'), {
+  isMeasureActive: () => false,
+  onAnnotationAdded: (pltItem) => {
+    unifiedAnnotations.push({
+      uid: pltItem.uid,
+      source: 'plate',
+      item: pltItem,
+      displayNum: unifiedAnnotations.length + 1,
+    });
+    syncUnifiedAnnotations({ focusUid: pltItem.uid });
+  },
+  onAnnotationSelect: (uid) => {
+    annotator.setSelectedUid('');
+    walkthrough.sendAnnotCommand({ action: 'select', uid: '' });
+    const inp = inputByUid.get(uid);
+    if (inp) {
+      inp.focus();
+      inp.scrollIntoView({ block: 'nearest' });
+    }
+  },
+  onItemHighlight: (instId) => {
+    document.querySelectorAll('[data-plate-inst]').forEach((row) => {
+      row.classList.toggle('active', row.dataset.plateInst === instId);
+    });
   },
 });
 
@@ -169,6 +228,7 @@ function syncHostTheme() {
     const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
     document.documentElement.dataset.theme = lum < 0.5 ? 'dark' : 'light';
     viewer.setTheme(lum < 0.5);
+    plateStage.setTheme(lum < 0.5);
     walkthrough.syncTheme();
   }
 }
@@ -279,11 +339,588 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ---------------------------------------------------------------------------
-// Tab Switching & Right Vertical Parts Panel
+// Tab Switching, Right Vertical Parts Panel & 3MF Print Plate UI
 // ---------------------------------------------------------------------------
+function activeTabKind() {
+  const showTabs = Boolean(state.projectDir || state.hasWalkthrough || state.has3mf || state.plateManifest);
+  if (!showTabs) return 'objects';
+  if (state.tab === 'walkthrough') return 'walkthrough';
+  if (state.tab === 'plate') return 'plate';
+  return 'objects';
+}
+
 function isWalkthroughActive() {
-  const showTabs = Boolean(state.projectDir || state.hasWalkthrough);
-  return state.tab === 'walkthrough' && showTabs;
+  return activeTabKind() === 'walkthrough';
+}
+
+function isPlateActive() {
+  return activeTabKind() === 'plate';
+}
+
+const BUILTIN_PRINTER_PRESETS = [
+  { name: 'Bambu Lab P1S', bedW: 256, bedD: 256, bedH: 256, label: 'Bambu P1S / X1C · 256³' },
+  { name: 'Bambu Lab A1 mini', bedW: 180, bedD: 180, bedH: 180, label: 'A1 mini · 180³' },
+  { name: 'Bambu Lab H2D', bedW: 350, bedD: 320, bedH: 325, label: 'H2D · 350×320' },
+  { name: 'Prusa MK4S', bedW: 250, bedD: 210, bedH: 220, label: 'Prusa MK4S · 250×210' },
+  { name: 'Voron 2.4 350', bedW: 350, bedD: 350, bedH: 350, label: 'Voron · 350³' },
+];
+
+function isBuiltinPrinter(spec) {
+  if (!spec?.name) return false;
+  const n = spec.name.trim().toLowerCase();
+  return BUILTIN_PRINTER_PRESETS.some(
+    (b) => b.name.toLowerCase() === n && b.bedW === Number(spec.bedW) && b.bedD === Number(spec.bedD) && b.bedH === Number(spec.bedH)
+  );
+}
+
+function formatPrinterChipLabel(p) {
+  if (p.label) return p.label;
+  return p.bedW === p.bedD && p.bedD === p.bedH
+    ? `${p.name} · ${p.bedW}³`
+    : `${p.name} · ${p.bedW}×${p.bedD}`;
+}
+
+function currentInputPrinterSpec() {
+  return {
+    name: ($('inp-printer-name')?.value || '').trim() || 'Bambu Lab P1S',
+    bedW: Math.max(80, Math.round(Number($('inp-bed-w')?.value) || 256)),
+    bedD: Math.max(80, Math.round(Number($('inp-bed-d')?.value) || 256)),
+    bedH: Math.max(80, Math.round(Number($('inp-bed-h')?.value) || 256)),
+  };
+}
+
+function printerMatchesInput(p, cur) {
+  return (
+    p.name.trim().toLowerCase() === cur.name.trim().toLowerCase() &&
+    Number(p.bedW) === cur.bedW &&
+    Number(p.bedD) === cur.bedD &&
+    Number(p.bedH) === cur.bedH
+  );
+}
+
+function selectPrinterSpec(p, { persist = true } = {}) {
+  $('inp-printer-name').value = p.name;
+  $('inp-bed-w').value = p.bedW;
+  $('inp-bed-d').value = p.bedD;
+  $('inp-bed-h').value = p.bedH;
+  renderPrinterPresets();
+  if (persist) scheduleSaveSetupPrefs();
+}
+
+function renderPrinterPresets() {
+  const wrapEl = $('printer-presets');
+  if (!wrapEl) return;
+  const cur = currentInputPrinterSpec();
+  wrapEl.textContent = '';
+
+  state.customPrinters.forEach((cp, idx) => {
+    const pill = document.createElement('span');
+    pill.className = 'custom-chip-pill' + (printerMatchesInput(cp, cur) ? ' active' : '');
+
+    const selBtn = document.createElement('button');
+    selBtn.type = 'button';
+    selBtn.className = 'custom-chip-select';
+    selBtn.title = `Saved custom printer: ${cp.name} (${cp.bedW}×${cp.bedD}×${cp.bedH} mm)`;
+    selBtn.textContent = formatPrinterChipLabel(cp);
+    selBtn.addEventListener('click', () => selectPrinterSpec(cp, { persist: true }));
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'custom-chip-del';
+    delBtn.title = `Remove saved printer "${cp.name}"`;
+    delBtn.setAttribute('aria-label', `Remove ${cp.name}`);
+    delBtn.textContent = '×';
+    delBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      state.customPrinters.splice(idx, 1);
+      renderPrinterPresets();
+      saveUserPreferences({ customPrinters: state.customPrinters });
+    });
+
+    pill.append(selBtn, delBtn);
+    wrapEl.appendChild(pill);
+  });
+
+  for (const bp of BUILTIN_PRINTER_PRESETS) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'preset-chip' + (printerMatchesInput(bp, cur) ? ' active' : '');
+    chip.textContent = bp.label;
+    chip.addEventListener('click', () => selectPrinterSpec(bp, { persist: true }));
+    wrapEl.appendChild(chip);
+  }
+}
+
+function rememberCustomPrinter(spec) {
+  if (!spec?.name) return false;
+  const clean = {
+    name: spec.name.trim(),
+    bedW: Math.max(80, Math.round(Number(spec.bedW) || 256)),
+    bedD: Math.max(80, Math.round(Number(spec.bedD) || 256)),
+    bedH: Math.max(80, Math.round(Number(spec.bedH) || 256)),
+  };
+  if (!clean.name || isBuiltinPrinter(clean)) return false;
+  const key = `${clean.name.toLowerCase()}|${clean.bedW}x${clean.bedD}x${clean.bedH}`;
+  const filtered = state.customPrinters.filter(
+    (x) => `${x.name.toLowerCase()}|${x.bedW}x${x.bedD}x${x.bedH}` !== key
+  );
+  const changed = filtered.length === state.customPrinters.length ||
+    `${state.customPrinters[0]?.name.toLowerCase()}|${state.customPrinters[0]?.bedW}x${state.customPrinters[0]?.bedD}x${state.customPrinters[0]?.bedH}` !== key;
+  state.customPrinters = [clean, ...filtered].slice(0, 8);
+  return changed;
+}
+
+function syncMaterialAndInfillUi(material, infillPct) {
+  if (material) {
+    $('inp-plate-material').value = material;
+    const upper = material.trim().toUpperCase();
+    document.querySelectorAll('#material-presets [data-mat]').forEach((c) => {
+      c.classList.toggle('active', c.dataset.mat === upper);
+    });
+  }
+  if (infillPct !== undefined && Number.isFinite(Number(infillPct))) {
+    state.plateSetupInfill = Number(infillPct);
+    document.querySelectorAll('[data-setup-infill]').forEach((b) => {
+      b.classList.toggle('active', Number(b.dataset.setupInfill) === state.plateSetupInfill);
+    });
+  }
+}
+
+function restoreSetupInputsFromPrefs() {
+  selectPrinterSpec(state.preferredPrinter, { persist: false });
+  syncMaterialAndInfillUi(state.preferredMaterial, state.preferredInfill);
+}
+
+let setupPrefsSaveTimer = null;
+function scheduleSaveSetupPrefs() {
+  clearTimeout(setupPrefsSaveTimer);
+  setupPrefsSaveTimer = setTimeout(() => {
+    const pr = currentInputPrinterSpec();
+    const mat = ($('inp-plate-material')?.value || '').trim() || 'PETG';
+    const inf = state.plateSetupInfill || 20;
+    state.hasSavedPrinterPref = true;
+    state.preferredPrinter = pr;
+    state.preferredMaterial = mat;
+    state.preferredInfill = inf;
+    saveUserPreferences({ printer: pr, material: mat, infillPct: inf });
+  }, 320);
+}
+
+function applyPreferencesToUi(prefs, { overwriteSetupInputs = true } = {}) {
+  if (!prefs || typeof prefs !== 'object') return;
+
+  if (Array.isArray(prefs.customPrinters)) {
+    state.customPrinters = prefs.customPrinters.filter((p) => p && p.name);
+  }
+  if (prefs.printer?.name) {
+    state.hasSavedPrinterPref = true;
+    state.preferredPrinter = {
+      name: prefs.printer.name,
+      bedW: Number(prefs.printer.bedW) || 256,
+      bedD: Number(prefs.printer.bedD) || 256,
+      bedH: Number(prefs.printer.bedH) || 256,
+    };
+  }
+  if (typeof prefs.material === 'string' && prefs.material.trim()) {
+    state.preferredMaterial = prefs.material.trim();
+  }
+  if (prefs.infillPct !== undefined && Number.isFinite(Number(prefs.infillPct))) {
+    state.preferredInfill = Number(prefs.infillPct);
+  }
+
+  if (overwriteSetupInputs) {
+    restoreSetupInputsFromPrefs();
+  } else {
+    renderPrinterPresets();
+  }
+
+  const v = prefs.viewer;
+  if (v && typeof v === 'object') {
+    if (v.plateSize !== undefined && [0, 180, 256, 350].includes(Number(v.plateSize))) {
+      viewer.setPlateSize(v.plateSize);
+      document.querySelectorAll('[data-plate]').forEach((b) => {
+        b.classList.toggle('active', Number(b.dataset.plate) === Number(v.plateSize));
+      });
+    }
+    if (typeof v.showEdges === 'boolean') {
+      viewer.setEdgesVisible(v.showEdges);
+      $('btn-edges').classList.toggle('active', v.showEdges);
+      $('btn-edges').setAttribute('aria-checked', String(v.showEdges));
+    }
+    if (typeof v.showBbox === 'boolean') {
+      viewer.setBoundingBoxVisible(v.showBbox);
+      $('btn-bbox').classList.toggle('active', v.showBbox);
+      $('btn-bbox').setAttribute('aria-checked', String(v.showBbox));
+      measurer.redraw();
+    }
+    if (typeof v.shadeMode === 'string' && ['solid', 'wireframe', 'xray'].includes(v.shadeMode)) {
+      viewer.setShadeMode(v.shadeMode);
+      document.querySelectorAll('[data-shade]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.shade === v.shadeMode);
+      });
+    }
+    if (typeof v.drawColor === 'string' && /^#[0-9a-f]{6}$/i.test(v.drawColor)) {
+      state.drawColor = v.drawColor;
+      annotator.setColor(v.drawColor);
+      plateStage.setColor(v.drawColor);
+      walkthrough.sendAnnotCommand({ action: 'setColor', color: v.drawColor });
+      document.querySelectorAll('[data-draw-color]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.drawColor.toLowerCase() === v.drawColor.toLowerCase());
+      });
+    }
+    if (typeof v.partsCollapsed === 'boolean') {
+      $('objects-parts-panel').classList.toggle('collapsed', v.partsCollapsed);
+      $('btn-toggle-parts').setAttribute('aria-expanded', String(!v.partsCollapsed));
+    }
+    if (typeof v.plateItemsCollapsed === 'boolean') {
+      $('plate-items-panel').classList.toggle('collapsed', v.plateItemsCollapsed);
+      $('btn-toggle-plate-items').setAttribute('aria-expanded', String(!v.plateItemsCollapsed));
+    }
+    if (typeof v.walkthroughAutoCam === 'boolean') {
+      state.preferredAutoCam = v.walkthroughAutoCam;
+    }
+  }
+}
+
+function renderPlateSetupPartsList() {
+  const container = $('plate-setup-parts');
+  if (!container) return;
+  container.textContent = '';
+
+  const baseMats = [['', 'Default mat'], ['PLA', 'PLA'], ['PETG', 'PETG'], ['ASA', 'ASA'], ['ABS', 'ABS'], ['TPU', 'TPU 95A'], ['PA-CF', 'PA-CF']];
+  const curCustomMat = ($('inp-plate-material')?.value || '').trim();
+  if (curCustomMat && !baseMats.some(([v]) => v.toLowerCase() === curCustomMat.toLowerCase())) {
+    baseMats.push([curCustomMat, curCustomMat]);
+  }
+
+  let totalCopies = 0;
+  for (const f of state.files) {
+    if (!state.partSetupPrefs.has(f.name)) {
+      state.partSetupPrefs.set(f.name, { qty: 1, material: '' });
+    }
+    const pref = state.partSetupPrefs.get(f.name);
+    totalCopies += pref.qty;
+
+    const row = document.createElement('div');
+    row.className = 'setup-part-row';
+
+    const nameEl = document.createElement('span');
+    nameEl.className = 'setup-part-name';
+    nameEl.title = f.name;
+    nameEl.textContent = formatPartLabel(f.name);
+
+    const matSel = document.createElement('select');
+    matSel.className = 'part-mat-select';
+    matSel.title = 'Optional per-part material override (different materials auto-split onto separate plates)';
+    for (const [val, lbl] of baseMats) {
+      const opt = document.createElement('option');
+      opt.value = val;
+      opt.textContent = lbl;
+      if (pref.material === val) opt.selected = true;
+      matSel.appendChild(opt);
+    }
+    matSel.addEventListener('change', () => {
+      pref.material = matSel.value;
+    });
+
+    const stepper = document.createElement('div');
+    stepper.className = 'qty-stepper';
+    const minusBtn = document.createElement('button');
+    minusBtn.type = 'button';
+    minusBtn.className = 'qty-btn';
+    minusBtn.textContent = '−';
+    const qtySpan = document.createElement('span');
+    qtySpan.className = 'qty-val';
+    qtySpan.textContent = `×${pref.qty}`;
+    const plusBtn = document.createElement('button');
+    plusBtn.type = 'button';
+    plusBtn.className = 'qty-btn';
+    plusBtn.textContent = '+';
+
+    minusBtn.addEventListener('click', () => {
+      pref.qty = Math.max(0, pref.qty - 1);
+      renderPlateSetupPartsList();
+    });
+    plusBtn.addEventListener('click', () => {
+      pref.qty = Math.min(50, pref.qty + 1);
+      renderPlateSetupPartsList();
+    });
+
+    stepper.append(minusBtn, qtySpan, plusBtn);
+    row.append(nameEl, matSel, stepper);
+    container.appendChild(row);
+  }
+
+  $('setup-parts-summary').textContent = `${state.files.length} part${state.files.length === 1 ? '' : 's'} · ${totalCopies} total item${totalCopies === 1 ? '' : 's'}`;
+}
+
+function renderPlateViewUi() {
+  const hasManifest = Boolean(state.plateManifest && state.plateManifest.plates?.length > 0);
+  const showSetup = !hasManifest || state.plateSetupOpen;
+
+  $('plate-setup-overlay').classList.toggle('hidden', !showSetup);
+  $('btn-plate-setup-cancel').classList.toggle('hidden', !hasManifest);
+  $('plate-summary-card').classList.toggle('hidden', showSetup);
+  $('plate-items-panel').classList.toggle('hidden', showSetup);
+
+  const genBtn = $('btn-generate-3mf');
+  genBtn.disabled = state.plateGenerating;
+  $('btn-generate-3mf-label').textContent = state.plateGenerating
+    ? 'Antigravity is generating project.3mf…'
+    : (hasManifest ? 'Regenerate 3MF Build Plate' : 'Generate 3MF Build Plate');
+
+  if (showSetup) {
+    renderPlateSetupPartsList();
+    return;
+  }
+
+  const mf = state.plateManifest;
+  const pr = mf.printer || {};
+  $('plate-printer-title').textContent = `${pr.name || 'Printer'} · ${pr.bedW || 256} × ${pr.bedD || 256} mm`;
+
+  const plates = mf.plates || [];
+  const pIdx = Math.max(0, Math.min(plates.length - 1, plateStage.activePlateIdx));
+  const activePlate = plates[pIdx];
+
+  // Multi-plate switcher
+  const switcher = $('plate-switcher');
+  switcher.classList.toggle('hidden', plates.length <= 1);
+  switcher.textContent = '';
+  if (plates.length > 1) {
+    plates.forEach((pl, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'plate-switch-btn' + (idx === pIdx ? ' active' : '');
+      btn.textContent = pl.name || `Plate ${idx + 1}`;
+      btn.addEventListener('click', () => {
+        plateStage.setActivePlate(idx, { preserveCamera: false });
+        renderPlateViewUi();
+      });
+      switcher.appendChild(btn);
+    });
+  }
+
+  // Compute filament stats (supporting live preview infill override!)
+  const overrideInfill = state.platePreviewInfill;
+  const calcItemEst = (it) => {
+    if (overrideInfill !== null && it.meshStats) {
+      return computeFilamentEstimate(it.meshStats, {
+        density: it.density || 1.24,
+        infillPct: overrideInfill,
+        wallLoops: it.wallLoops || 3,
+      });
+    }
+    return { grams: it.grams || 0, meters: it.meters || 0 };
+  };
+
+  let plateGrams = 0;
+  let plateMeters = 0;
+  for (const it of activePlate.items || []) {
+    const e = calcItemEst(it);
+    plateGrams += e.grams;
+    plateMeters += e.meters;
+  }
+
+  let allGrams = 0;
+  let allMeters = 0;
+  for (const pl of plates) {
+    for (const it of pl.items || []) {
+      const e = calcItemEst(it);
+      allGrams += e.grams;
+      allMeters += e.meters;
+    }
+  }
+
+  const shownInfill = overrideInfill !== null ? overrideInfill : (mf.defaults?.infillPct ?? 20);
+  $('plate-grams-val').textContent = `${plateGrams.toFixed(1)} g`;
+  $('plate-grams-lbl').textContent = plates.length > 1
+    ? `${activePlate.name}`
+    : `${activePlate.material || mf.defaults?.material || 'Filament'} · ${activePlate.items.length} item${activePlate.items.length === 1 ? '' : 's'}`;
+  $('plate-meters-val').textContent = `${plateMeters.toFixed(2)} m`;
+  $('plate-profile-lbl').textContent = `Ø1.75 · ${shownInfill}% infill · ${mf.defaults?.wallLoops ?? 3} walls`;
+
+  const allTotalsEl = $('plate-all-totals');
+  allTotalsEl.classList.toggle('hidden', plates.length <= 1);
+  if (plates.length > 1) {
+    allTotalsEl.textContent = `All ${plates.length} plates total: ${allGrams.toFixed(1)} g · ${allMeters.toFixed(2)} m`;
+  }
+
+  document.querySelectorAll('[data-preview-infill]').forEach((b) => {
+    b.classList.toggle('active', Number(b.dataset.previewInfill) === Number(shownInfill));
+  });
+
+  // Right-side per-object breakdown list
+  $('plate-items-count').textContent = String(activePlate.items.length);
+  const itemList = $('plate-items-list');
+  itemList.textContent = '';
+
+  for (const it of activePlate.items || []) {
+    const e = calcItemEst(it);
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'plate-item-row' + (plateStage.highlightedInstanceId === it.instanceId ? ' active' : '');
+    row.dataset.plateInst = it.instanceId;
+
+    const sw = document.createElement('span');
+    sw.className = 'plate-item-swatch';
+    sw.style.background = it.color || '#3b82f6';
+
+    const info = document.createElement('span');
+    info.className = 'plate-item-info';
+    const nm = document.createElement('span');
+    nm.className = 'plate-item-name';
+    const copyTag = it.copyCount > 1 ? ` #${it.copyIndex + 1}` : '';
+    nm.textContent = `${it.label}${copyTag}`;
+    const sub = document.createElement('span');
+    sub.className = 'plate-item-sub';
+    sub.textContent = `${it.material || 'PLA'} · ${e.meters.toFixed(2)} m`;
+    info.append(nm, sub);
+
+    const gramsEl = document.createElement('span');
+    gramsEl.className = 'plate-item-grams';
+    gramsEl.textContent = `${e.grams.toFixed(1)} g`;
+
+    row.append(sw, info, gramsEl);
+    row.addEventListener('click', () => plateStage.highlightInstance(it.instanceId));
+    itemList.appendChild(row);
+  }
+}
+
+async function load3mfFromServer(projectDir, sig, { preserveCamera = false } = {}) {
+  if (!projectDir) return;
+  if (!preserveCamera && state.loaded3mfSig === sig && state.plateManifest) return;
+  try {
+    const buf = await fetchProject3mfBuffer(projectDir, sig);
+    state.plateBuffer = buf;
+    state.loaded3mfSig = sig;
+    state.plateManifest = plateStage.load3mfBuffer(buf, { preserveCamera });
+    state.platePreviewInfill = null;
+    state.plateSetupOpen = false;
+    state.plateGenerating = false;
+
+    // Pre-fill setup inputs from loaded manifest for easy reconfiguration
+    if (state.plateManifest?.printer) {
+      const p = state.plateManifest.printer;
+      if (p.name) $('inp-printer-name').value = p.name;
+      if (p.bedW) $('inp-bed-w').value = p.bedW;
+      if (p.bedD) $('inp-bed-d').value = p.bedD;
+      if (p.bedH) $('inp-bed-h').value = p.bedH;
+      const addedCustom = rememberCustomPrinter(p);
+      if (!state.hasSavedPrinterPref && p.name) {
+        state.hasSavedPrinterPref = true;
+        state.preferredPrinter = {
+          name: p.name,
+          bedW: Number(p.bedW) || 256,
+          bedD: Number(p.bedD) || 256,
+          bedH: Number(p.bedH) || 256,
+        };
+        if (state.plateManifest?.defaults?.material) {
+          state.preferredMaterial = state.plateManifest.defaults.material;
+        }
+        if (state.plateManifest?.defaults?.infillPct !== undefined) {
+          state.preferredInfill = Number(state.plateManifest.defaults.infillPct) || 20;
+        }
+        saveUserPreferences({
+          printer: state.preferredPrinter,
+          customPrinters: state.customPrinters,
+          material: state.preferredMaterial,
+          infillPct: state.preferredInfill,
+        });
+      } else if (addedCustom) {
+        saveUserPreferences({ customPrinters: state.customPrinters });
+      }
+    }
+    syncMaterialAndInfillUi(
+      state.plateManifest?.defaults?.material,
+      state.plateManifest?.defaults?.infillPct
+    );
+    renderPrinterPresets();
+    updateHudForTab();
+  } catch (err) {
+    state.loaded3mfSig = sig;
+    if (state.has3mf && String(err.message || '').includes('404')) {
+      showToast('Plugin backend needs reload: toggle 3D Printing Project Viewer off & on in Customizations');
+    } else {
+      showToast(`Failed to load project.3mf: ${err.message}`);
+    }
+  }
+}
+
+async function requestAgentGenerate3mf() {
+  if (!state.projectDir && !state.files.length) {
+    showToast('No printable STL parts in project yet');
+    return;
+  }
+  const printer = $('inp-printer-name').value.trim() || 'Bambu Lab P1S';
+  const bedW = Math.max(80, Number($('inp-bed-w').value) || 256);
+  const bedD = Math.max(80, Number($('inp-bed-d').value) || 256);
+  const bedH = Math.max(80, Number($('inp-bed-h').value) || 256);
+  const defaultMat = $('inp-plate-material').value.trim() || 'PETG';
+  const infill = state.plateSetupInfill || 20;
+
+  // Persist user's chosen printer, custom printer preset chip, material, and infill
+  state.hasSavedPrinterPref = true;
+  state.preferredPrinter = { name: printer, bedW, bedD, bedH };
+  state.preferredMaterial = defaultMat;
+  state.preferredInfill = infill;
+  rememberCustomPrinter(state.preferredPrinter);
+  renderPrinterPresets();
+  saveUserPreferences({
+    printer: state.preferredPrinter,
+    customPrinters: state.customPrinters,
+    material: defaultMat,
+    infillPct: infill,
+  });
+
+  const partsSpec = {};
+  for (const f of state.files) {
+    const pref = state.partSetupPrefs.get(f.name) || { qty: 1, material: '' };
+    partsSpec[f.name] = {
+      qty: pref.qty,
+      material: pref.material || defaultMat,
+      infill,
+    };
+  }
+
+  const specJson = JSON.stringify({
+    printer,
+    bed: [bedW, bedD, bedH],
+    material: defaultMat,
+    infill,
+    walls: 3,
+    gap: 8,
+    margin: 8,
+    parts: partsSpec,
+  }, null, 2);
+
+  const outDir = state.projectDir || '(current project 3d-output)';
+  const prompt = [
+    `Please generate the slicer-ready 3MF build plate \`${outDir}/project.3mf\` for my printer and material configuration:`,
+    `- **Printer**: ${printer} (${bedW} × ${bedD} × ${bedH} mm)`,
+    `- **Default Material**: ${defaultMat} (${infill}% sparse infill, 3 wall loops)`,
+    '',
+    'Use `pack_3mf_plate.mjs` from the `3d-printing-project` skill with this `--spec` configuration (adjust per-part infill/walls if any load-bearing part needs extra strength, and split across multiple plates automatically if needed):',
+    '```json',
+    specJson,
+    '```',
+  ].join('\n');
+
+  state.plateGenerating = true;
+  renderPlateViewUi();
+
+  try {
+    await sendMessageToAgent(prompt);
+    showToast('Sent 3MF build-plate request to Antigravity');
+  } catch (err) {
+    state.plateGenerating = false;
+    renderPlateViewUi();
+    try {
+      await navigator.clipboard.writeText(prompt);
+      showToast('Copied 3MF request to clipboard (paste in chat)');
+    } catch {
+      showToast(`Failed to send: ${err.message}`);
+    }
+  }
 }
 
 function renderObjectsPartsList(files) {
@@ -317,28 +954,41 @@ function renderObjectsPartsList(files) {
 }
 
 function updateHudForTab() {
-  const hasAnyContent = state.files.length > 0 || state.hasWalkthrough || state.localMode;
+  const hasAnyContent = state.files.length > 0 || state.hasWalkthrough || state.has3mf || Boolean(state.plateManifest) || state.localMode;
   $('empty-state').classList.toggle('hidden', hasAnyContent);
   $('model-pill').classList.toggle('hidden', !hasAnyContent);
   $('hud-actions').classList.toggle('hidden', !hasAnyContent);
 
-  const showTabs = Boolean(state.projectDir || state.hasWalkthrough);
+  const showTabs = Boolean(state.projectDir || state.hasWalkthrough || state.has3mf || state.plateManifest);
   $('mode-tabs').classList.toggle('hidden', !showTabs);
   $('objects-count').textContent = String(state.files.length);
 
-  const isWalk = isWalkthroughActive();
-  // Use .pane-inactive instead of display:none so both WebGL viewports preserve dimensions & state!
-  $('objects-pane').classList.toggle('pane-inactive', isWalk);
+  const plateCount = state.plateManifest?.plates?.length || 0;
+  $('plate-tab-badge').classList.toggle('hidden', plateCount === 0);
+  if (plateCount > 0) $('plate-tab-badge').textContent = String(plateCount);
+
+  const tabKind = activeTabKind();
+  const isObj = tabKind === 'objects';
+  const isWalk = tabKind === 'walkthrough';
+  const isPlate = tabKind === 'plate';
+
+  // Use .pane-inactive instead of display:none so WebGL viewports preserve dimensions & state!
+  $('objects-pane').classList.toggle('pane-inactive', !isObj);
   $('walkthrough-pane').classList.remove('hidden');
   $('walkthrough-pane').classList.toggle('pane-inactive', !isWalk);
+  $('plate-pane').classList.toggle('pane-inactive', !isPlate);
 
-  $('tab-objects').classList.toggle('active', !isWalk);
-  $('tab-objects').setAttribute('aria-selected', String(!isWalk));
+  $('tab-objects').classList.toggle('active', isObj);
+  $('tab-objects').setAttribute('aria-selected', String(isObj));
   $('tab-walkthrough').classList.toggle('active', isWalk);
   $('tab-walkthrough').setAttribute('aria-selected', String(isWalk));
+  $('tab-plate').classList.toggle('active', isPlate);
+  $('tab-plate').setAttribute('aria-selected', String(isPlate));
 
-  $('config-objects-section').classList.toggle('hidden', isWalk);
+  $('btn-measure').classList.toggle('hidden', isPlate);
+  $('config-objects-section').classList.toggle('hidden', !isObj);
   $('config-walkthrough-section').classList.toggle('hidden', !isWalk);
+  $('config-plate-section').classList.toggle('hidden', !isPlate);
   $('walkthrough-empty').classList.toggle('hidden', !isWalk || state.hasWalkthrough);
 
   if (isWalk) {
@@ -346,6 +996,13 @@ function updateHudForTab() {
     $('file-title').title = state.projectDir ? `${state.projectDir}/project.html` : '';
     const n = state.files.length;
     $('model-meta').textContent = n ? `${n} part${n > 1 ? 's' : ''}` : '';
+  } else if (isPlate) {
+    $('file-title').textContent = state.plateManifest ? 'project.3mf' : (state.projectName || 'Print Plate');
+    $('file-title').title = state.projectDir ? `${state.projectDir}/project.3mf` : 'project.3mf';
+    const tot = state.plateManifest?.totals;
+    $('model-meta').textContent = tot ? `${tot.plateCount} plate${tot.plateCount > 1 ? 's' : ''} · ${tot.grams.toFixed(1)} g` : 'Setup';
+    plateStage.resize();
+    renderPlateViewUi();
   } else {
     $('file-title').textContent = state.currentName || state.projectName || 'No STL loaded';
     $('file-title').title = state.currentPath || state.currentName || '';
@@ -364,7 +1021,7 @@ function updateHudForTab() {
     measurer.resize();
   }
   $('model-meta').classList.toggle('hidden', !$('model-meta').textContent);
-  $('axis-gizmo').classList.toggle('hidden', isWalk || !viewer.hasModel());
+  $('axis-gizmo').classList.toggle('hidden', !isObj || !viewer.hasModel());
   syncDockVisibility();
   updateMeasureUi();
 }
@@ -372,13 +1029,19 @@ function updateHudForTab() {
 function setActiveTab(tabName, { userInitiated = false } = {}) {
   if (userInitiated) state.tabExplicitlyChosen = true;
   setConfigMenuOpen(false);
-  state.tab = tabName === 'walkthrough' ? 'walkthrough' : 'objects';
+  if (tabName === 'plate' && state.measureEnabled) {
+    setMeasureEnabled(false);
+  }
+  state.tab = tabName === 'walkthrough' ? 'walkthrough' : (tabName === 'plate' ? 'plate' : 'objects');
   updateHudForTab();
   if (state.tab === 'walkthrough' && state.hasWalkthrough && state.projectDir) {
     const sig = `${state.walkthroughMtime}:${state.files.map((f) => f.mtimeMs).join(',')}`;
     walkthrough.load(state.projectDir, sig).catch((err) => {
       showToast(`Walkthrough error: ${err.message}`);
     });
+  } else if (state.tab === 'plate' && state.has3mf && state.projectDir) {
+    const sig = `${state.plate3mfMtime}`;
+    load3mfFromServer(state.projectDir, sig);
   }
 }
 
@@ -398,8 +1061,10 @@ function pushDisplayNumbersToWalkthrough() {
 function syncDockVisibility() {
   const count = unifiedAnnotations.length;
   const hasModel = viewer.hasModel();
+  const hasPlate = plateStage.hasPlate() && !state.plateSetupOpen;
   $('comments-drawer').classList.toggle('hidden', count === 0);
   $('gesture-hint').classList.toggle('hidden', !hasModel || count > 0 || state.measureEnabled);
+  $('plate-gesture-hint').classList.toggle('hidden', !hasPlate || count > 0);
   walkthrough.sendAnnotCommand({ action: 'setDockOpen', open: count > 0 || state.measureEnabled });
   $('dock-count').textContent = `3D Annotations (${count})`;
   updateSubmitButton();
@@ -420,13 +1085,24 @@ async function focusUnifiedEntry(entry) {
   if (!entry) return;
   if (entry.source === 'walkthrough') {
     annotator.setSelectedUid('');
+    plateStage.setSelectedUid('');
     if (!isWalkthroughActive()) {
       setActiveTab('walkthrough', { userInitiated: true });
     }
     walkthrough.sendAnnotCommand({ action: 'focus', uid: entry.uid });
+  } else if (entry.source === 'plate') {
+    annotator.setSelectedUid('');
+    walkthrough.sendAnnotCommand({ action: 'select', uid: '' });
+    state.plateSetupOpen = false;
+    if (!isPlateActive()) {
+      setActiveTab('plate', { userInitiated: true });
+    }
+    plateStage.focusByUid(entry.uid);
+    renderPlateViewUi();
   } else {
     walkthrough.sendAnnotCommand({ action: 'select', uid: '' });
-    if (isWalkthroughActive()) {
+    plateStage.setSelectedUid('');
+    if (activeTabKind() !== 'objects') {
       setActiveTab('objects', { userInitiated: true });
     }
     const objItem = entry.item;
@@ -460,6 +1136,8 @@ function removeUnifiedEntryByUid(uid) {
   const [removed] = unifiedAnnotations.splice(idx, 1);
   if (removed.source === 'walkthrough') {
     walkthrough.sendAnnotCommand({ action: 'remove', uid });
+  } else if (removed.source === 'plate') {
+    plateStage.removeByUid(uid);
   } else {
     annotator.removeByUid(uid);
   }
@@ -475,6 +1153,7 @@ function undoLastAnnotation() {
 function clearAllAnnotations() {
   unifiedAnnotations.length = 0;
   annotator.clear();
+  plateStage.clearAnnotations();
   walkthrough.sendAnnotCommand({ action: 'clear' });
   syncUnifiedAnnotations();
 }
@@ -486,6 +1165,7 @@ function syncUnifiedAnnotations({ focusUid = '' } = {}) {
     entry.item.displayNum = idx + 1;
   });
   annotator.redrawBadges();
+  plateStage.redrawBadges();
   pushDisplayNumbersToWalkthrough();
 
   const list = $('comments-list');
@@ -498,6 +1178,7 @@ function syncUnifiedAnnotations({ focusUid = '' } = {}) {
     const num = entry.displayNum;
     const item = entry.item;
     const isWalk = entry.source === 'walkthrough';
+    const isPlt = entry.source === 'plate';
 
     const row = document.createElement('div');
     row.className = 'comment-row';
@@ -507,6 +1188,10 @@ function syncUnifiedAnnotations({ focusUid = '' } = {}) {
     if (isWalk) {
       tagLabel = `Walkthrough · Step ${item.stepIdx}`;
       placeholderCtx = `Walkthrough · ${item.partLabel || 'Assembly'}`;
+    } else if (isPlt) {
+      const targetLbl = item.partItem ? item.partItem.label : `Bed (${item.bedPoint.x}, ${item.bedPoint.y})`;
+      tagLabel = `Plate ${item.plateNumber} · ${targetLbl}`;
+      placeholderCtx = `Plate ${item.plateNumber} · ${targetLbl}`;
     } else {
       const viewLbl = item.bookmark.viewInfo.viewLabel;
       tagLabel = multiFileProject && item.partLabel
@@ -534,9 +1219,15 @@ function syncUnifiedAnnotations({ focusUid = '' } = {}) {
     input.addEventListener('focus', () => {
       if (isWalk) {
         annotator.setSelectedUid('');
+        plateStage.setSelectedUid('');
         walkthrough.sendAnnotCommand({ action: 'select', uid: entry.uid });
+      } else if (isPlt) {
+        annotator.setSelectedUid('');
+        walkthrough.sendAnnotCommand({ action: 'select', uid: '' });
+        plateStage.setSelectedUid(entry.uid);
       } else {
         walkthrough.sendAnnotCommand({ action: 'select', uid: '' });
+        plateStage.setSelectedUid('');
         annotator.setSelectedUid(entry.uid);
       }
     });
@@ -631,6 +1322,16 @@ function buildUnifiedAgentPrompt(snapshots, imagePaths) {
         const w = item.worldPoint;
         loc += ` | Assembly (${w.x}, ${w.y}, ${w.z}) mm`;
       }
+    } else if (entry.source === 'plate') {
+      const pTarget = item.partItem
+        ? `Object \`${item.partItem.fileName}\` (${item.partItem.label}, currently at bed (${item.partItem.bedX}, ${item.partItem.bedY}) mm, rotZ=${item.partItem.rotZ || 0}°)`
+        : 'Build Plate surface';
+      loc = `View ${viewNum} | Print Plate #${item.plateNumber} (${item.plateName}) | ${pTarget}`;
+      if (item.kind === 'stroke' && item.bedStart && item.bedEnd) {
+        loc += ` | Stroke from bed (${item.bedStart.x}, ${item.bedStart.y}) -> (${item.bedEnd.x}, ${item.bedEnd.y}) mm`;
+      } else if (item.bedPoint) {
+        loc += ` | Bed (${item.bedPoint.x}, ${item.bedPoint.y}, Z=${item.bedPoint.z}) mm`;
+      }
     } else {
       const partRef = item.filePath || item.fileName || 'STL';
       loc = `View ${viewNum} | Objects \`${partRef}\``;
@@ -659,7 +1360,7 @@ function buildUnifiedAgentPrompt(snapshots, imagePaths) {
   }
 
   if (state.projectDir) {
-    lines.push('', `After updating the CAD source and/or assembly kinematics, re-export affected STLs under \`${state.projectDir}/stl/\` and update \`${state.projectDir}/project.html\` if assembly geometry or motion changed. Both viewer tabs will auto-reload.`);
+    lines.push('', `After updating the CAD source, assembly kinematics, and/or 3MF build-plate spec, re-export affected STLs under \`${state.projectDir}/stl/\`, update \`${state.projectDir}/project.html\` if assembly changed, and re-pack \`${state.projectDir}/project.3mf\` if build-plate layout/parts changed. All viewer tabs will auto-reload.`);
   } else if (state.currentPath) {
     lines.push('', `After updating the CAD source and re-exporting \`${state.currentPath}\`, the viewer will auto-reload.`);
   }
@@ -728,6 +1429,12 @@ async function captureAllUnifiedSnapshots() {
     pushDisplayNumbersToWalkthrough();
     const wkCaptured = await walkthrough.captureSnapshots();
     allSnapshots.push(...(wkCaptured.snapshots || []));
+  }
+
+  // 3. Capture clustered snapshots for Print Plate annotations (multi-plate + multi-angle)
+  const pltEntries = unifiedAnnotations.filter((e) => e.source === 'plate');
+  if (pltEntries.length > 0) {
+    allSnapshots.push(...plateStage.captureSnapshots());
   }
 
   return allSnapshots;
@@ -862,6 +1569,8 @@ async function pollProject() {
     state.projectName = data.projectName || '';
     state.hasWalkthrough = Boolean(data.hasWalkthrough);
     state.walkthroughMtime = data.walkthroughMtime || 0;
+    state.has3mf = Boolean(data.has3mf);
+    state.plate3mfMtime = data.plate3mfMtime || 0;
     state.files = data.files || [];
 
     // Invalidate buffer cache for any STL whose mtime changed on disk
@@ -885,8 +1594,27 @@ async function pollProject() {
         const sig = `${state.walkthroughMtime}:${state.files.map((f) => f.mtimeMs).join(',')}`;
         await walkthrough.load(state.projectDir, sig);
       }
+      if (state.has3mf && state.projectDir) {
+        await load3mfFromServer(state.projectDir, `${state.plate3mfMtime}`);
+      } else {
+        restoreSetupInputsFromPrefs();
+      }
       updateHudForTab();
       return;
+    }
+
+    // Auto-load newly generated or updated project.3mf immediately!
+    if (state.has3mf && state.projectDir && `${state.plate3mfMtime}` !== state.loaded3mfSig) {
+      const preserveCam = Boolean(state.plateManifest);
+      await load3mfFromServer(state.projectDir, `${state.plate3mfMtime}`, { preserveCamera: preserveCam });
+      if (preserveCam || state.tab === 'plate') {
+        showToast('Loaded updated project.3mf build plate');
+      }
+    } else if (!state.has3mf && state.loaded3mfSig) {
+      state.loaded3mfSig = '';
+      state.plateManifest = null;
+      state.plateBuffer = null;
+      restoreSetupInputsFromPrefs();
     }
 
     updateHudForTab();
@@ -938,10 +1666,109 @@ function schedulePoll() {
 // ---------------------------------------------------------------------------
 $('tab-objects').addEventListener('click', () => setActiveTab('objects', { userInitiated: true }));
 $('tab-walkthrough').addEventListener('click', () => setActiveTab('walkthrough', { userInitiated: true }));
+$('tab-plate').addEventListener('click', () => setActiveTab('plate', { userInitiated: true }));
 
 $('btn-toggle-parts').addEventListener('click', () => {
   const collapsed = $('objects-parts-panel').classList.toggle('collapsed');
   $('btn-toggle-parts').setAttribute('aria-expanded', String(!collapsed));
+  saveUserPreferences({ viewer: { partsCollapsed: collapsed } });
+});
+
+$('btn-toggle-plate-items').addEventListener('click', () => {
+  const collapsed = $('plate-items-panel').classList.toggle('collapsed');
+  $('btn-toggle-plate-items').setAttribute('aria-expanded', String(!collapsed));
+  saveUserPreferences({ viewer: { plateItemsCollapsed: collapsed } });
+});
+
+// Print Plate Setup & Slicer Handoff Bindings
+['inp-printer-name', 'inp-bed-w', 'inp-bed-d', 'inp-bed-h'].forEach((id) => {
+  $(id).addEventListener('input', () => {
+    renderPrinterPresets();
+    scheduleSaveSetupPrefs();
+  });
+});
+
+document.querySelectorAll('#material-presets [data-mat]').forEach((chip) => {
+  chip.addEventListener('click', () => {
+    document.querySelectorAll('#material-presets [data-mat]').forEach((c) => c.classList.toggle('active', c === chip));
+    $('inp-plate-material').value = chip.dataset.mat;
+    scheduleSaveSetupPrefs();
+  });
+});
+
+$('inp-plate-material').addEventListener('input', () => {
+  const val = $('inp-plate-material').value.trim().toUpperCase();
+  document.querySelectorAll('#material-presets [data-mat]').forEach((c) => {
+    c.classList.toggle('active', c.dataset.mat === val);
+  });
+  scheduleSaveSetupPrefs();
+});
+
+document.querySelectorAll('[data-setup-infill]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('[data-setup-infill]').forEach((b) => b.classList.toggle('active', b === btn));
+    state.plateSetupInfill = Number(btn.dataset.setupInfill) || 20;
+    scheduleSaveSetupPrefs();
+  });
+});
+
+document.querySelectorAll('[data-preview-infill]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    state.platePreviewInfill = Number(btn.dataset.previewInfill) || 20;
+    renderPlateViewUi();
+  });
+});
+
+$('btn-generate-3mf').addEventListener('click', () => requestAgentGenerate3mf());
+
+$('btn-plate-reconfig').addEventListener('click', () => {
+  state.plateSetupOpen = true;
+  updateHudForTab();
+});
+
+$('btn-plate-setup-cancel').addEventListener('click', () => {
+  state.plateSetupOpen = false;
+  updateHudForTab();
+});
+
+$('btn-plate-reset-cam').addEventListener('click', () => {
+  plateStage.resetCameraView();
+  setConfigMenuOpen(false);
+});
+
+$('btn-plate-menu-reconfig').addEventListener('click', () => {
+  state.plateSetupOpen = true;
+  setConfigMenuOpen(false);
+  updateHudForTab();
+});
+
+$('btn-open-slicer').addEventListener('click', async () => {
+  if (!state.projectDir) {
+    showToast('Use Download .3mf for local files');
+    return;
+  }
+  try {
+    await openProject3mfInSlicer(state.projectDir);
+    showToast('Opening project.3mf in default 3D slicer…');
+  } catch (err) {
+    showToast(`Could not launch slicer automatically: ${err.message}`);
+  }
+});
+
+$('btn-download-3mf').addEventListener('click', () => {
+  if (!state.plateBuffer) {
+    showToast('No .3mf archive loaded');
+    return;
+  }
+  const blob = new Blob([state.plateBuffer], { type: 'model/3mf' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${state.projectName || 'project'}.3mf`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
 });
 
 $('btn-measure').addEventListener('click', () => setMeasureEnabled(!state.measureEnabled));
@@ -970,7 +1797,9 @@ document.querySelectorAll('[data-draw-color]').forEach((btn) => {
     document.querySelectorAll('[data-draw-color]').forEach((b) => b.classList.toggle('active', b === btn));
     state.drawColor = btn.dataset.drawColor;
     annotator.setColor(state.drawColor);
+    plateStage.setColor(state.drawColor);
     walkthrough.sendAnnotCommand({ action: 'setColor', color: state.drawColor });
+    saveUserPreferences({ viewer: { drawColor: state.drawColor } });
   });
 });
 
@@ -978,6 +1807,7 @@ document.querySelectorAll('[data-shade]').forEach((btn) => {
   btn.addEventListener('click', () => {
     document.querySelectorAll('[data-shade]').forEach((b) => b.classList.toggle('active', b === btn));
     viewer.setShadeMode(btn.dataset.shade);
+    saveUserPreferences({ viewer: { shadeMode: btn.dataset.shade } });
   });
 });
 
@@ -989,6 +1819,7 @@ document.querySelectorAll('[data-plate]').forEach((btn) => {
   btn.addEventListener('click', () => {
     document.querySelectorAll('[data-plate]').forEach((b) => b.classList.toggle('active', b === btn));
     viewer.setPlateSize(btn.dataset.plate);
+    saveUserPreferences({ viewer: { plateSize: Number(btn.dataset.plate) } });
   });
 });
 
@@ -997,6 +1828,7 @@ $('btn-edges').addEventListener('click', (e) => {
   e.currentTarget.classList.toggle('active', active);
   e.currentTarget.setAttribute('aria-checked', String(active));
   viewer.setEdgesVisible(active);
+  saveUserPreferences({ viewer: { showEdges: active } });
 });
 
 $('btn-bbox').addEventListener('click', (e) => {
@@ -1005,6 +1837,7 @@ $('btn-bbox').addEventListener('click', (e) => {
   e.currentTarget.setAttribute('aria-checked', String(active));
   viewer.setBoundingBoxVisible(active);
   measurer.redraw();
+  saveUserPreferences({ viewer: { showBbox: active } });
 });
 
 $('btn-mesh-check').addEventListener('click', (e) => {
@@ -1024,7 +1857,10 @@ $('btn-mesh-check').addEventListener('click', (e) => {
 
 // Walkthrough Config Menu Actions
 $('btn-wk-autocam').addEventListener('click', () => {
-  walkthrough.sendConfig({ autoCam: !state.walkthroughAutoCam });
+  const nextAutoCam = !state.walkthroughAutoCam;
+  state.preferredAutoCam = nextAutoCam;
+  walkthrough.sendConfig({ autoCam: nextAutoCam });
+  saveUserPreferences({ viewer: { walkthroughAutoCam: nextAutoCam } });
 });
 
 $('btn-wk-xray').addEventListener('click', () => {
@@ -1054,13 +1890,29 @@ wrap.addEventListener('dragleave', () => {
   if (dragDepth === 0) $('drop-overlay').classList.add('hidden');
 });
 wrap.addEventListener('dragover', (e) => e.preventDefault());
-wrap.addEventListener('drop', (e) => {
+wrap.addEventListener('drop', async (e) => {
   e.preventDefault();
   dragDepth = 0;
   $('drop-overlay').classList.add('hidden');
-  const f = [...(e.dataTransfer?.files || [])].find((x) => x.name.toLowerCase().endsWith('.stl'));
+  const dropped = [...(e.dataTransfer?.files || [])];
+  const f3mf = dropped.find((x) => x.name.toLowerCase().endsWith('.3mf'));
+  if (f3mf) {
+    try {
+      const buf = await f3mf.arrayBuffer();
+      state.plateBuffer = buf;
+      state.plateManifest = plateStage.load3mfBuffer(buf, { preserveCamera: false });
+      state.plateSetupOpen = false;
+      state.localMode = true;
+      setActiveTab('plate', { userInitiated: true });
+      showToast(`Opened ${f3mf.name}`);
+    } catch (err) {
+      showToast(`Failed to parse .3mf: ${err.message}`);
+    }
+    return;
+  }
+  const f = dropped.find((x) => x.name.toLowerCase().endsWith('.stl'));
   if (f) loadLocalFile(f);
-  else showToast('Please drop an .stl file');
+  else showToast('Please drop an .stl or .3mf file');
 });
 
 document.addEventListener('visibilitychange', () => {
@@ -1068,4 +1920,8 @@ document.addEventListener('visibilitychange', () => {
   schedulePoll();
 });
 
-pollProject().then(schedulePoll);
+applyPreferencesToUi(getCachedPreferencesSync(), { overwriteSetupInputs: true });
+renderPrinterPresets();
+fetchUserPreferences()
+  .then((prefs) => applyPreferencesToUi(prefs, { overwriteSetupInputs: true }))
+  .finally(() => pollProject().then(schedulePoll));

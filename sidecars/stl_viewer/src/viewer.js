@@ -879,6 +879,7 @@ export class StlViewer {
       const ctx = c.getContext('2d');
       ctx.fillStyle = '#000';
       ctx.beginPath();
+      let subPaths = 0;
       const n = Math.floor(pos.count / 3);
       for (let t = 0; t < n; t++) {
         const i = t * 3;
@@ -887,8 +888,10 @@ export class StlViewer {
         let ax = (pos.getX(i) - minX) * scale, az = (pos.getZ(i) - minZ) * scale;
         let bx = (pos.getX(i + 1) - minX) * scale, bz = (pos.getZ(i + 1) - minZ) * scale;
         const cx = (pos.getX(i + 2) - minX) * scale, cz = (pos.getZ(i + 2) - minZ) * scale;
-        // Force consistent 2D winding so nonzero fill unions all projected triangles
-        if ((bx - ax) * (cz - az) - (bz - az) * (cx - ax) < 0) {
+        const det2 = (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
+        // Skip degenerate/vertical wall slivers (< 0.04 px^2) and flush path in 512-tri batches
+        if (Math.abs(det2) < 0.08) continue;
+        if (det2 < 0) {
           [ax, bx] = [bx, ax];
           [az, bz] = [bz, az];
         }
@@ -896,8 +899,13 @@ export class StlViewer {
         ctx.lineTo(bx, bz);
         ctx.lineTo(cx, cz);
         ctx.closePath();
+        if (++subPaths >= 512) {
+          ctx.fill();
+          ctx.beginPath();
+          subPaths = 0;
+        }
       }
-      ctx.fill();
+      if (subPaths > 0) ctx.fill();
       return c;
     };
 

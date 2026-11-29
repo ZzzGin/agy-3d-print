@@ -137,31 +137,66 @@ geometry makes supports physically unavoidable:
 
 ---
 
-## 4. Clearances, Wall Multiples & Fastener Standards (`公差、壁厚与五金标准`)
+## 4. Top-Surface Aesthetics: Reduce `1°–20°` Shallow-Slope Stair-Stepping (`减少顶面小坡度等高线台阶纹`)
 
-Always distinguish **per-side radial gap** from **diametral difference** (`ΔD = 2 × gap`):
+At a `0.20 mm` layer height, an upward-facing surface inclined at a shallow angle $\theta$ from horizontal (`0° < θ <= 20°`) is quantized into discrete terraces spaced by $\Delta w = \frac{0.20}{\tan\theta}$ (`5.7 mm` at `2°`, `2.3 mm` at `5°`, `1.1 mm` at `10°`). On lids, trays, and curved housings this creates prominent concentric "tree-ring / topographic map" stair-stepping (`环形等高线台阶纹`) and rough exposed top-skin islands.
+
+- **Bimodal Top-Surface Angle Principle (`顶面双模态坡度原则 — 并非要求全平，而是避开 1°–20° 死区`)**:
+  - **Do NOT flatten every design into a single-level slab!** Multi-level stepped decks, sunken catch-all trays, crisp chamfered bezels, facets, and steep sculptural forms look rich and clean as long as upward-facing surfaces stay outside the **`1°–20°` shallow-slope zone**:
+    - **`0°` Pure Horizontal Planes** (align Z heights to `0.20 mm` layer multiples such as `11.60 mm`, `13.60 mm` when practical): Print in one continuous top layer with zero contour rings (and support Slicer Ironing).
+    - **`>= 25°–30°` Intentional Slopes, Bevels & Sculpted Walls (`35°–60°` ideal, e.g. `45°` chamfers)**: Perimeters overlap tightly (`Δw <= 0.43 mm`), producing crisp, smooth, deliberate geometry.
+- **Concrete CAD Substitutions**:
+  1. **Sunken Trays, Lids & Coasters (`下沉式盒盖与托盘`)**: Never model a gentle `1°–12°` concave dish or shallow dome. Instead, combine a **crisp `35°–60°` beveled outer rim** with a **`100%` horizontal (`0°`) sunken flat deck**.
+  2. **Top Edge Fillets & Domed Caps (`顶边圆角与浅球冠`)**: Large fillets (`R > 2.5 mm`) tangent to a horizontal top face inevitably sweep through `20° -> 0°` near their apex, leaving concentric bullseye rings. Prefer **`45°` chamfers** (or compound bevels), keep break-edge top fillets small (`R <= 1.0–1.5 mm` so the `<20°` band spans `<= 1–2` layers), or terminate curved walls at a clean rim.
+  3. **Interior Cup / Bucket Floors**: Keep interior container and pocket floors **`0°` flat**—never add artificial `1°–3°` tapers unless real liquid drainage is required.
+  4. **When a Shallow Angle (`2°–20°`) IS Functionally Required** (e.g., a `10°–15°` mechanical wedge, cam ramp, or ergonomic incline):
+     - **First choice — Re-orient onto its side (`Extruded Cross-Section on Z = 0`)**: Put the ramp profile in the **XY plane** so continuous XY perimeter loops trace the exact shallow angle with zero Z stair-stepping.
+     - **If Z-up printing is unavoidable** (e.g., a large wet-drainer tray): localize slopes into narrow channels between flat support ribs, or recommend slicer Adaptive / Variable Layer Height (`0.08–0.12 mm`) for that Z band.
+
+---
+
+## 5. Clearances, Twist-Lock Detents, Wall Multiples & Fasteners (`公差、旋转卡点、壁厚与五金`)
+
+Always distinguish **per-side radial gap** from **diametral difference** (`ΔD = 2 × gap`). On modern CoreXY printers (Bambu Lab, Prusa MK4S, Voron) with low-shrinkage PLA/PETG, `0.25+ mm/side` on a stationary lid or bezel feels noticeably loose and rattles:
 
 | Joint / Fit Type | Per-Side Gap (`mm`) | Diametral `ΔD` (`mm`) | Typical Use Case |
 | :--- | :--- | :--- | :--- |
 | **Press / Interference** | `0.00 – 0.05` | `0.00 – 0.10` | Permanent press-fit dowels, bearings |
-| **Snug / Locating** | `0.10 – 0.15` | `0.20 – 0.30` | Friction lids, removable snap covers, alignment keys |
-| **Smooth Sliding / Pin** | `0.20 – 0.28` | `0.40 – 0.56` | Sliding jaws, drawers, quick-release locking pins |
-| **Loose / Print-in-Place Hinge** | `0.30 – 0.40` | `0.60 – 0.80` | Captive hinges, rotatingknobs, uncalibrated printers |
-| **Vertical Z Axial Gap** | `>= 0.30 – 0.40` | — | Horizontal mating faces / stacked print-in-place clearance |
+| **Precision Snug / Twist-Lock Pilot** | **`0.10 – 0.12`** | **`0.20 – 0.24`** | Stationary lids, bayonet pilots, snap bezels, alignment collars (PLA/PETG) |
+| **Smooth Linear Sliding / Pin** | `0.18 – 0.25` | `0.36 – 0.50` | Sliding jaws, drawers, quick-release locking pins |
+| **Loose / Print-in-Place Hinge** | `0.30 – 0.40` | `0.60 – 0.80` | Captive hinges, free-spinning rollers, high-shrinkage ABS/ASA |
+| **Stacked Print-in-Place Z Gap** | `>= 0.30` | — | Captive print-in-place Z separation (do **not** use `0.7+ mm` flat Z gaps in twist-locks!) |
 
-- **Lead-in Chamfers**: Add `0.5–1.0 mm` lead-in chamfers on mating pin tips and
-  slot entrances so parts self-center smoothly.
-- **Nozzle-Multiple Wall Thickness (`0.4 mm` nozzle)**:
-  - **Minimum printable wall**: `>= 1.2 mm` (3 perimeters; `< 0.8 mm` risks
-    slicer drop-out or gaps).
-  - **Standard structural wall**: `1.6 mm` (4 walls), `2.0 mm`, `2.4 mm` (6
-    walls), or `3.2 mm` (8 walls) for load-bearing clamps/brackets.
-- **Internal Corner Fillets**: Add `R >= 1.5–3.0 mm` fillets at sharp internal
-  90° corners under load to prevent stress concentration cracks.
+- **Twist-Lock / Bayonet Joint Standard (`旋转卡扣零晃动 + 防蠕变三要素`)**:
+  Never leave a flat `0.6–0.9 mm` axial Z gap or rely on static plastic squeeze (PLA creeps under sustained load and goes loose):
+  1. **Progressive Axial Cam-Wedge (`轴向渐进楔紧斜坡`)**: Give entry slots `~0.30 mm` easy Z clearance, then ramp lug/ledge thickness smoothly along the twist angle down to **`0.06–0.09 mm`** at full lock to eliminate vertical rattle.
+  2. **XY-Hoop Over-Center Click-Detent + Unstressed Rest Pocket (`越顶阻尼卡珠 + 落槽释压`)**: Place a smooth vertical bead (`0.08–0.12 mm/side` radial interference flexing along continuous **XY** perimeters, grown from a `<= 45°` support-free ledge) right before full lock ("顶一下"), followed immediately by a **seated relief pocket (`>= 0.05 mm` clearance)** ("咔哒卡住") so the locked state sits at **zero static stress** with zero PLA creep.
+  3. **Hard Stop + Visual Alignment Cue**: End the twist against a solid stop pillar and align exterior ribs/chamfers at `0°` locked pose.
+- **Lead-in Chamfers**: Add `0.5–1.0 mm` lead-in chamfers on mating pin tips, bayonet entries, and slot mouths so parts self-center smoothly.
+- **Nozzle-Multiple Wall Thickness & Tapered-Base Backing (`0.4 mm` nozzle)**:
+  - **Minimum printable wall**: `>= 1.2 mm` (3 perimeters; `< 0.8 mm` risks slicer drop-out).
+  - **Standard structural wall**: `1.6 mm` (4 walls), `2.0 mm`, `2.4 mm`, or `3.2 mm`.
+  - **Curved Outer Taper vs. Inner Cavity Pinch Pitfall**: When tapering an exterior base or shoulder inward (`C²` rounded plinth/collar), bevel or step the **interior** chamber corner inward in tandem so opposing inner/outer walls never pinch below `1.6–2.4 mm`.
+  - **Sharp Functional Teeth / Cutters (`< 65°` tear cusps)**: Lock angular grid `N_THETA` to an integer multiple of `LCM(all part symmetries)` (e.g., `LCM(3 lugs, 4 cusps, 6 grooves) = 12 -> 120`) so sharp cusp tips land on exact mesh vertices rather than blunting between steps; keep `>= 1.2 mm` backing `1 mm` behind the tip and recommend slicer **Arachne** walls.
+- **Internal Corner Fillets**: Add `R >= 1.5–3.0 mm` fillets at loaded 90° internal corners.
 - **Metric Fastener Quick Reference (`mm`)**:
-  - **M3**: Clearance hole `Ø 3.4`, self-tap pilot `Ø 2.7–2.8`, hex nut across
-    flats `5.7` (`depth 2.6`), heat-set insert bore `Ø 4.0–4.2` (check insert spec).
-  - **M4**: Clearance hole `Ø 4.4`, self-tap pilot `Ø 3.6–3.7`, hex nut across
-    flats `7.25` (`depth 3.4`), heat-set insert bore `Ø 5.2–5.6`.
-  - **M5**: Clearance hole `Ø 5.5`, self-tap pilot `Ø 4.5–4.6`, hex nut across
-    flats `8.25` (`depth 4.2`).
+  - **M3**: Clearance `Ø 3.4`, self-tap `Ø 2.7–2.8`, hex nut `5.7` AF (`depth 2.6`), heat-set insert `Ø 4.0–4.2`.
+  - **M4**: Clearance `Ø 4.4`, self-tap `Ø 3.6–3.7`, hex nut `7.25` AF (`depth 3.4`), heat-set insert `Ø 5.2–5.6`.
+  - **M5**: Clearance `Ø 5.5`, self-tap `Ø 4.5–4.6`, hex nut `8.25` AF (`depth 4.2`).
+
+---
+
+## 6. Sculpted & Curved Mesh Tessellation (`曲面与流线网格细分准则 — 防折线且防卡顿`)
+
+Slicers (Bambu Studio / OrcaSlicer / PrusaSlicer) slice `.stl` triangles **literally**—they do **not** smooth coarse polylines into true arcs. Conversely, naive uniform subdivision (`> 50,000` triangles per part) bloats `.3mf` XML parsing, shadow baking, and raycasting.
+
+1. **Crease-Aligned Zero-Redundancy Ribbing (`周向折痕对齐减面`)**:
+   - Never waste triangles splitting flat rib crests, flat valley floors, or planar walls into multiple coplanar strips. Place vertices directly on exact geometric creases (e.g., `4` stations per flat-topped rib: left crest, right crest, right valley, left valley).
+   - Stitch high-detail exterior sculptures (`240–360` cols) to simpler interior cavities/bayonets (`90–120` cols) via exact integer-ratio **`K:1` watertight triangle fans** (`0` open/T-junction edges).
+2. **Streamline Phase Tracking on Helical / Twisted Features (`螺旋流线相位追踪`)**:
+   - When sweeping S-curved or helical ribs along `Z` or `R`, parameterize mesh columns along **constant rib phase (`psi = theta + phi_twist`)** rather than fixed `theta`—otherwise vertical quads cut diagonally across crests and valleys in a jagged basket-weave pattern. Set total twist to an exact integer multiple of the base grid step (`360° / N_THETA`).
+3. **Curvature-Driven Chordal & Angular Bounds (`流线方向弦高与转角双控`)**:
+   - Along every curved direction (circumference, radial swirl, axial taper), keep **chordal sag `<= 0.02–0.04 mm`** and **adjacent segment tangent kink `<= 1.5°–2.0°`** so neither specular viewer highlights nor physical prints show polyline facets.
+   - Avoid `smoothstep` (`3u² - 2u³`) for radial turbine swirls from rim to hub (its zero slopes at both ends concentrate bending into an abrupt mid-span elbow); prefer monotonic single-arc profiles such as `1 - cos(π u / 2)`.
+4. **Triangle Count Budget (`单件与总装面数预算`)**:
+   - Target **`<= 25,000` triangles per STL part** and **`<= 45,000` triangles per assembly** so both the 3D Viewer and desktop slicers stay instant.
