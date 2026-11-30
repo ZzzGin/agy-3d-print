@@ -4,6 +4,12 @@
   "description": "Design, inspect, and visually annotate 3D printing projects: multi-part STL build-plate viewer plus interactive Three.js assembly & functional walkthroughs.",
   "version": "0.3.0",
   "logo": "assets/logo.svg",
+  "author": {
+    "name": "ZzzGin",
+    "url": "https://github.com/ZzzGin"
+  },
+  "homepage": "https://zzzgin.github.io/agy-3d-print/",
+  "repository": "https://github.com/ZzzGin/agy-3d-print",
   "suggestedPrompts": [
     "Design a 3D-printable multi-part project and open it in 3D Printing Project Viewer",
     "Update 3d-output/project.html to show the assembly and disassembly steps",

@@ -1,61 +1,71 @@
-# antigravity-3d-print
+<p align="center">
+  <img src="assets/logo.svg" width="56" height="56" alt="agy-3d-print" />
+</p>
 
-An Antigravity plugin for end-to-end **3D Printing Projects**: standardized multi-part `.stl` generation, 3D spatial annotation with multi-angle AI handoff, and interactive Three.js assembly/functional walkthroughs.
+<h1 align="center">agy-3d-print</h1>
 
-## Standardized 3D Printing Project Layout
+<p align="center">
+  Turn everyday sparks into verified, ready-to-print 3D objects inside <strong>Google Antigravity</strong>.<br />
+  <a href="https://zzzgin.github.io/agy-3d-print/"><strong>Interactive Story &amp; Live Demo Deck →</strong></a>
+</p>
 
-Every 3D printing project writes its deliverables to `<project-root>/3d-output/`:
+<p align="center">
+  <img src="assets/demo-walkthrough.gif" width="840" alt="3D Assembly & Functional Walkthrough" />
+</p>
 
-```text
-<project-root>/
-├── <cad_scripts>                 # Parametric CAD source
-└── 3d-output/
-    ├── stl/                      # Individual printable part meshes (oriented flat on Z = 0)
-    │   ├── 01_desk_clamp_frame.stl
-    │   ├── 02_sliding_keeper_jaw.stl
-    │   └── 03_locking_t_pin.stl
-    ├── project.html              # Interactive Three.js assembly & functional walkthrough
-    └── project.3mf               # Optional slicer plate file (generated on user request)
-```
-
-## Two-Tab Viewer Workflow
-
-1. **Objects Tab (`3d-output/stl/`)**
-   - Step through every generated `.stl` part (`◀` / `▶` or part dropdown) on a calibrated `180` / `256` / `350 mm` one-sided gray build plate (invisible from underneath for unobstructed `Z = 0` first-layer inspection).
-   - **Zero-mode 3D spatial annotation**: orbit freely at any time, `Double-click` to drop 3D pins, `Shift + Drag` to paint 3D surface ink ribbons, click any `#N` badge to fly back to its saved camera angle, and click **Send** to automatically capture multi-angle PNG snapshots and dispatch structured 3D coordinate feedback to Antigravity.
-2. **Walkthrough Tab (`3d-output/project.html`)**
-   - Renders `3d-output/project.html` in a sandboxed studio frame powered by the offline `/sdk-three.js` runtime and live zero-copy `.stl` streaming from `3d-output/stl/`.
-   - Scrub continuously (`Play`, slider, or scroll wheel) through assembled overview, assembly kinematics, functional context, and disassembly steps.
-
-## Repository Structure
-
-```text
-antigravity-3d-print/
-├── package.json                      # Build scripts (`npm run build`, `npm run check`)
-├── plugin.json                       # Antigravity plugin manifest
-├── assets/logo.svg
-├── example/
-│   ├── generate_example_project.mjs  # Generates the 3-part example project into example/3d-output/
-│   └── 3d-output/
-│       ├── stl/                      # 01_desk_clamp_frame.stl, 02_sliding_keeper_jaw.stl, 03_locking_t_pin.stl
-│       └── project.html              # Interactive 5-step clamp assembly & quick-release walkthrough
-├── skills/
-│   └── 3d-printing-project/
-│       ├── SKILL.md                  # Agent workflow instructions
-│       └── references/
-│           └── project_template.html # Canonical studio UI/UX template for project.html
-└── sidecars/
-    └── stl_viewer/
-        ├── sidecar.json              # "3D Printing Project Viewer" auxiliary pane config
-        ├── main.mjs                  # Project state, live STL streaming & multi-view snapshot server
-        ├── src/                      # viewer.js, annotator.js, walkthrough_host.js, api.js, main.js
-        └── public/                   # index.html, styles.css, bundle.js, sdk-three.js
-```
-
-## Development
+## Install
 
 ```bash
-npm install
-npm run check                        # Syntax-check server & build bundle.js + sdk-three.js
-node example/generate_example_project.mjs
+agy plugin install https://github.com/ZzzGin/agy-3d-print
 ```
+
+Or clone manually into your Antigravity plugins directory:
+
+```bash
+git clone https://github.com/ZzzGin/agy-3d-print.git ~/.gemini/config/plugins/antigravity-3d-print
+```
+
+## Highlights
+
+- **Idea + Reference → Print-Ready CAD**: Attach a dimension sketch or describe a real-life need—generates watertight `.stl` parts seated flat on `Z = 0` with zero collisions.
+- **Objects & Precision Measure**: Browse individual parts in the Object List, inspect `Z = 0` undersides, and measure exact millimeter lengths.
+- **Scroll-Wheel Walkthrough**: Roll your mouse wheel to watch parts assemble and test moving mechanisms via `3d-output/project.html`.
+- **3D Annotate & Recall Views**: Double-click to pin, Shift-drag to circle flaws, click any note to recall its saved camera angle, and let AI hot-reload CAD upgrades.
+- **Multi-Object `.3mf` Build Plate**: Pack all parts onto a calibrated bed with filament estimates and open the `.3mf` file straight in your slicer.
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="assets/demo-spatial-annotation.gif" alt="3D Spatial Annotation Loop" /><br />
+      <sub><strong>3D Spatial Annotation → Live CAD Upgrade</strong></sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="assets/demo-objects-plate.gif" alt="Objects Metrology & 3MF Print Plate" /><br />
+      <sub><strong>Part Measurement &amp; Multi-Object <code>.3mf</code> Plate</strong></sub>
+    </td>
+  </tr>
+</table>
+
+## Project Output Standard
+
+```text
+<project-root>/3d-output/
+├── stl/            # Watertight printable parts (flat on Z = 0)
+├── project.html    # Interactive Three.js assembly & functional walkthrough
+└── project.3mf     # Multi-plate slicer archive + filament metadata
+```
+
+<details>
+<summary><strong>Development &amp; Verification CLI Tools</strong></summary>
+
+```bash
+npm run check                           # Verify sidecar & bundle viewer assets
+node example/generate_example_project.mjs
+
+# Manifold, Z=0 seating, overhang & swept-path collision check
+node skills/3d-printing-project/scripts/verify_stl_project.mjs <project>/3d-output
+
+# Auto-pack STLs into a multi-plate .3mf archive
+node skills/3d-printing-project/scripts/pack_3mf_plate.mjs <project>/3d-output --bed 256x256x256 --material PLA
+```
+</details>

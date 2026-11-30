@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>agy-3d-print — Interactive Product Deck</title>
+  <link rel="stylesheet" href="./deck.css" />
+</head>
+<body>
+  <div id="deck-shell" class="deck-shell">
+    <!-- ====================================================================
+         SLIDE 0: PRODUCT COVER & INSTALLATION + LIVE ROTATING 3D EDC
+         ==================================================================== -->
+    <section id="cover-slide" class="cover-slide" aria-label="Product Cover and Installation">
+      <div class="cover-left">
+        <div class="brand-hero-row">
+          <svg class="hero-cube-logo" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <polygon points="16,2.5 28.5,9.8 16,17 3.5,9.8" fill="#ff7a33" />
+            <polygon points="3.5,9.8 16,17 16,29.5 3.5,22.2" fill="#e2e8f0" />
+            <polygon points="16,17 28.5,9.8 28.5,22.2 16,29.5" fill="#ff4d00" />
+          </svg>
+          <span class="repo-pill">github.com/ZzzGin/agy-3d-print</span>
+        </div>
+
+        <h1 class="cover-title">agy-3d-print</h1>
+        <p class="cover-tagline">
+          Turn everyday sparks into verified, ready-to-print 3D objects inside <strong>Google Antigravity</strong>.
+        </p>
+
+        <!-- Clean How-to-Install Terminal Card -->
+        <div class="install-card">
+          <div class="install-card-hdr">
+            <span class="install-lbl">QUICK INSTALL · ANTIGRAVITY PLUGIN</span>
+            <button type="button" id="btn-copy-install" class="copy-btn">Copy</button>
+          </div>
+          <pre id="install-code" class="install-code">agy plugin install https://github.com/ZzzGin/agy-3d-print</pre>
+        </div>
+
+        <div class="cover-cta-row">
+          <button type="button" id="btn-cover-next" class="btn-primary-lg">
+            <span>Why agy-3d-print?</span>
+            <span class="arrow">→</span>
+          </button>
+          <span class="click-hint">Click to step through the story &amp; live demo</span>
+        </div>
+      </div>
+
+      <!-- Rotating 3D Utility Blade EDC Showcase -->
+      <div class="cover-right">
+        <div id="intro-3d-slot" class="intro-3d-card">
+          <div class="intro-3d-badge">LIVE 3D · UTILITY BLADE 3-IN-1 EDC</div>
+          <div class="intro-3d-caption">
+            <strong>3-in-1 Utility Blade Pocket Tool</strong>
+            <span>6 watertight parts · 0 supports · Built &amp; refined via AI conversation</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ====================================================================
+         SLIDES 1–6: LEFT PUNCHY EXPLANATION + RIGHT ANIMATED STORY / DEMO
+         ==================================================================== -->
+    <section id="stage-slide" class="stage-slide hidden" aria-label="Interactive Story and Live Demo">
+      <!-- LEFT COLUMN: LARGE, CONCISE STORYTELLING + GATED NEXT BUTTON -->
+      <aside class="pitch-sidebar">
+        <div class="pitch-top">
+          <div class="step-kicker-row">
+            <span id="step-badge" class="step-badge">WHY AGY-3D-PRINT</span>
+            <button type="button" id="btn-replay" class="replay-pill" title="Replay animation on this slide">
+              Replay
+            </button>
+          </div>
+
+          <h2 id="pitch-heading" class="pitch-heading">
+            Everyday Ideas Fade When CAD Takes Hours.
+          </h2>
+
+          <p id="pitch-desc" class="pitch-desc">
+            You spot a real need in daily life—until you remember modeling it in CAD will take over an hour, and the spark quietly disappears.
+          </p>
+
+          <!-- Synced Live Beat Cards -->
+          <div id="beat-list" class="beat-list"></div>
+        </div>
+
+        <!-- Click-to-Continue Navigation (Next is grayed out while playing!) -->
+        <div class="pitch-nav-footer">
+          <div class="nav-btn-row">
+            <button type="button" id="btn-prev" class="btn-secondary-lg" title="Previous Slide">
+              ← Back
+            </button>
+            <button type="button" id="btn-next" class="btn-primary-lg flex-1 is-disabled" disabled>
+              <span id="btn-next-label">Next: Describe Your Idea</span>
+              <span class="arrow">→</span>
+              <span id="btn-next-prog" class="btn-next-prog"></span>
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- RIGHT COLUMN: FULL-SIZE ANIMATED STORY OR LIVE DEMO WINDOW -->
+      <div class="demo-stage-wrap">
+        <!-- ================================================================
+             RIGHT MODE 0: COMPLEX PARAMETRIC CAD WORKBENCH (SLIDE 1: WHY?)
+             ================================================================ -->
+        <div id="story-window" class="demo-window cad-suite-window hidden">
+          <!-- CAD Suite Title & Session Clock Bar -->
+          <div class="demo-window-bar cad-title-bar">
+            <div class="traffic-lights" aria-hidden="true">
+              <span class="tl-dot red"></span><span class="tl-dot yellow"></span><span class="tl-dot green"></span>
+            </div>
+            <div class="cad-window-title">
+              <span class="cad-app-tag">PARAMETRIC CAD PRO</span>
+              <span>Untitled_Blade_Holder_v1.step* [Unsaved]</span>
+            </div>
+            <div id="cad-clock-pill" class="cad-clock-pill">ELAPSED 00:00</div>
+          </div>
+
+          <!-- CAD Menu Strip -->
+          <div class="cad-menubar" aria-hidden="true">
+            <span class="active">SOLID</span>
+            <span>SURFACE</span>
+            <span>MESH</span>
+            <span>SHEET METAL</span>
+            <span>ASSEMBLIES</span>
+            <span>CONSTRUCT</span>
+            <span>INSPECT</span>
+            <span>SOLVER</span>
+          </div>
+
+          <!-- Dense Multi-Group Parametric CAD Ribbon -->
+          <div class="cad-ribbon">
+            <div class="cad-tool-group">
+              <div class="cad-tools-row">
+                <button type="button" id="cad-t-sketch" class="cad-tbtn">
+                  <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="2.5" width="13" height="13" stroke-dasharray="2.5 2"/><circle cx="2.5" cy="2.5" r="1.5" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.5" fill="currentColor"/></svg>
+                  <span>Sketch</span>
+                </button>
+                <button type="button" id="cad-t-rect" class="cad-tbtn">
+                  <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4.5" width="12" height="9"/></svg>
+                  <span>2-Pt Rect</span>
+                </button>
+                <button type="button" id="cad-t-line" class="cad-tbtn">
+                  <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6"><polyline points="2.5,14.5 7.5,5 12,11 15.5,3.5"/></svg>
+                  <span>Polyline</span>
+                </button>
+                <button type="button" id="cad-t-circle" class="cad-tbtn">
+                  <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="9" cy="9" r="5.8"/><circle cx="9" cy="9" r="1" fill="currentColor"/></svg>
+                  <span>Circle</span>
+                </button>
+                <button type="button" id="cad-t-dim" class="cad-tbtn">
+                  <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="3" y1="13" x2="15" y2="13"/><line x1="3" y1="5" x2="3" y2="15"/><line x1="15" y1="5" x2="15" y2="15"/></svg>
+                  <span>Dimension</span>
+                </button>
+              </div>
+              <div class="cad-grp-lbl">SKETCH</div>
+            </div>
+
+            <div class="cad-tool-group">
+              <div class="cad-tools-row">
+                <button type="button" id="cad-t-extrude" class="cad-tbtn">
+                  <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6"><polygon points="9,2.5 15,6 9,9.5 3,6"/><polyline points="3,6 3,12.5 9,16 15,12.5 15,6"/><line x1="9" y1="9.5" x2="9" y2="16"/></svg>
+                  <span>Extrude</span>
+                </button>
+                <button type="button" id="cad-t-cut" class="cad-tbtn">
+                  <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="4" width="10" height="10"/><rect x="7" y="2.5" width="8.5" height="8.5" stroke-dasharray="2 1.8"/></svg>
+                  <span>Bool Cut</span>
+                </button>
+                <button type="button" id="cad-t-fillet" class="cad-tbtn">
+                  <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 15V9a6 6 0 0 1 6-6h6"/><path d="M3 9V3h6" stroke-dasharray="2 2" opacity="0.55"/></svg>
+                  <span>Fillet</span>
+                </button>
+                <button type="button" id="cad-t-shell" class="cad-tbtn">
+                  <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="3.5" width="13" height="11"/><rect x="5.2" y="6.2" width="7.6" height="5.6"/></svg>
+                  <span>Shell</span>
+                </button>
+              </div>
+              <div class="cad-grp-lbl">CREATE &amp; MODIFY</div>
+            </div>
+
+            <div class="cad-tool-group">
+              <div class="cad-tools-row">
+                <button type="button" id="cad-t-coinc" class="cad-tbtn compact">
+                  <span class="c-glyph">+</span><span>Coinc</span>
+                </button>
+                <button type="button" id="cad-t-perp" class="cad-tbtn compact">
+                  <span class="c-glyph">⊥</span><span>Perp</span>
+                </button>
+                <button type="button" id="cad-t-par" class="cad-tbtn compact">
+                  <span class="c-glyph">//</span><span>Parallel</span>
+                </button>
+                <button type="button" id="cad-t-sym" class="cad-tbtn compact">
+                  <span class="c-glyph">][</span><span>Symm</span>
+                </button>
+              </div>
+              <div class="cad-grp-lbl">CONSTRAINTS</div>
+            </div>
+          </div>
+
+          <!-- 3-Column Complex CAD Body -->
+          <div id="cad-workspace-grid" class="cad-workspace-grid">
+            <!-- Left Feature Tree Browser -->
+            <aside class="cad-left-tree">
+              <div class="cad-pane-hdr">MODEL BROWSER</div>
+              <div id="cad-tree-list" class="cad-tree-list">
+                <div class="cad-tree-item muted">Units: mm (ISO)</div>
+                <div class="cad-tree-item">Origin (XYZ, Planes)</div>
+                <div id="ct-sk1" class="cad-tree-item hidden">Sketch1: Base Profile <span id="ct-sk1-tag" class="ct-tag warn">14 DOF</span></div>
+                <div id="ct-sk2" class="cad-tree-item hidden">Sketch2: Inner Channel <span class="ct-tag warn">8 DOF</span></div>
+                <div id="ct-ext1" class="cad-tree-item hidden">Extrude1: Base [8.2 mm]</div>
+                <div id="ct-cut1" class="cad-tree-item hidden">PocketCut1: Slot [-4.6 mm]</div>
+                <div id="ct-sk3" class="cad-tree-item hidden">Sketch3: Undercut Rail <span id="ct-sk3-tag" class="ct-tag err">CONFLICT</span></div>
+                <div id="ct-fil1" class="cad-tree-item hidden err-row">Fillet1: R1.20 [FAILED]</div>
+                <div class="cad-tree-sep"></div>
+                <div class="cad-tree-item muted">Parts Needed: 6</div>
+                <div id="ct-parts-done" class="cad-tree-item">Completed: 0 / 6 (0%)</div>
+              </div>
+            </aside>
+
+            <!-- Center Technical CAD Viewport -->
+            <div id="cad-viewport-wrap" class="cad-viewport-wrap">
+              <canvas id="cad-sim-canvas" class="cad-sim-canvas"></canvas>
+
+              <!-- Top-left HUD status inside CAD viewport -->
+              <div id="cad-vp-hud" class="cad-vp-hud">
+                <span id="cad-mode-lbl">ACTIVE: SELECT PLANE</span>
+                <span id="cad-dof-lbl" class="cad-dof-pill">Unconstrained</span>
+              </div>
+
+              <!-- Solver Error Banner (pops up during Fillet / Over-constraint failure) -->
+              <div id="cad-error-banner" class="cad-error-banner hidden">
+                <div class="cad-err-title">SOLVER ERROR · Compute Failed (4 Conflicts)</div>
+                <div class="cad-err-sub">Fillet1: Self-intersecting tangent chain on edgeLoop[4]. Sketch3 has over-constrained dimensions d7, d9.</div>
+              </div>
+
+              <!-- Final Takeover Overlay: Spark Faded vs agy-3d-print -->
+              <div id="cad-takeover-card" class="cad-takeover-card hidden">
+                <div class="cad-tk-kicker">01 HR 25 MIN ELAPSED · ONLY 1 OF 6 PARTS HALF-BUILT</div>
+                <div class="cad-tk-title">The spark fades. You close CAD and forget the idea.</div>
+                <div class="cad-tk-divider"></div>
+                <div class="cad-tk-solution">
+                  <div class="cad-tk-badge">WITH AGY-3D-PRINT</div>
+                  <div class="cad-tk-desc">
+                    Describe your real-life need in plain language — <strong>AI generates, verifies, and packs all 6 print-ready parts in ~3 minutes.</strong> Save your hours for creativity.
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right Parametric Inspector Dialog -->
+            <aside class="cad-right-insp">
+              <div id="cad-insp-hdr" class="cad-pane-hdr">PARAMETERS</div>
+              <div class="cad-insp-body">
+                <div class="cad-field">
+                  <span>Target Plane</span>
+                  <strong id="ci-plane">XY (+0.00 mm)</strong>
+                </div>
+                <div class="cad-field">
+                  <span>Length (d1)</span>
+                  <strong id="ci-d1">--</strong>
+                </div>
+                <div class="cad-field">
+                  <span>Width (d2)</span>
+                  <strong id="ci-d2">--</strong>
+                </div>
+                <div class="cad-field">
+                  <span>Blade Slot (d3)</span>
+                  <strong id="ci-d3">--</strong>
+                </div>
+                <div class="cad-field">
+                  <span>Extrude (d4)</span>
+                  <strong id="ci-d4">--</strong>
+                </div>
+                <div class="cad-field">
+                  <span>Fillet Radius</span>
+                  <strong id="ci-fillet">--</strong>
+                </div>
+                <div class="cad-field">
+                  <span>Print Clearance</span>
+                  <strong id="ci-clear">Manual calc…</strong>
+                </div>
+                <div class="cad-insp-status" id="ci-solver-box">
+                  Solver: Waiting for profile
+                </div>
+              </div>
+            </aside>
+          </div>
+
+          <!-- Bottom Parametric Feature Timeline & Coordinate Readout -->
+          <div class="cad-statusbar">
+            <div id="cad-timeline-steps" class="cad-timeline-steps">
+              <span class="ct-step on">Origin</span>
+              <span id="cts-1" class="ct-step">Sketch1</span>
+              <span id="cts-2" class="ct-step">Sketch2</span>
+              <span id="cts-3" class="ct-step">Extrude1</span>
+              <span id="cts-4" class="ct-step">Cut1</span>
+              <span id="cts-5" class="ct-step">Sketch3</span>
+              <span id="cts-6" class="ct-step">Fillet1</span>
+            </div>
+            <div id="cad-coords" class="cad-coords">X: 0.00  Y: 0.00  Z: 0.00 mm</div>
+          </div>
+        </div>
+
+        <!-- ================================================================
+             RIGHT MODE 1: INTERACTIVE APP WINDOW (SLIDES 2–6)
+             ================================================================ -->
+        <div id="demo-window" class="demo-window">
+          <div class="demo-window-bar">
+            <div class="traffic-lights" aria-hidden="true">
+              <span class="tl-dot red"></span><span class="tl-dot yellow"></span><span class="tl-dot green"></span>
+            </div>
+            <div id="demo-window-title" class="demo-window-title">Antigravity — Conversation</div>
+            <button type="button" id="btn-theme" class="theme-mini-btn" title="Switch Dark / Light Theme" aria-label="Switch Theme">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+            </button>
+          </div>
+
+          <div class="demo-window-body">
+            <!-- VIEW A: ANTIGRAVITY CHAT (ONLY IN STEP 01!) -->
+            <div id="agy-only-view" class="agy-only-view">
+              <div id="agy-messages" class="agy-messages"></div>
+
+              <div class="agy-composer">
+                <div id="agy-attachment-preview" class="agy-attachment-preview">
+                  <img src="./blade-dims.svg" alt="Replaceable utility blade dimensions" class="composer-thumb" />
+                  <div class="composer-thumb-meta">
+                    <strong>blade_dimensions.png</strong>
+                    <span>62 × 19 mm · Dual 3.3 mm notches</span>
+                  </div>
+                </div>
+                <div id="agy-input-box" class="agy-input-box">
+                  <div id="agy-input-text" class="agy-input-text placeholder">Describe what you want to 3D print…</div>
+                  <button type="button" id="agy-send-btn" class="agy-send-btn" aria-label="Send">↑</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- VIEW B: 100% FULL-WIDTH 3D PRINTING PLUGIN STUDIO -->
+            <div id="plugin-pane" class="plugin-full-pane hidden">
+              <div class="plugin-reticle tl"></div>
+              <div class="plugin-reticle tr"></div>
+              <div class="plugin-reticle bl"></div>
+
+              <div id="webgl-stage" class="webgl-stage"></div>
+              <canvas id="overlay-2d" class="overlay-2d-canvas"></canvas>
+              <canvas id="gizmo-canvas" class="plugin-gizmo" width="160" height="160"></canvas>
+
+              <!-- 1:1 Plugin Top HUD Bar -->
+              <header class="plugin-hud-bar">
+                <div class="plugin-model-pill">
+                  <span class="plugin-cube-badge">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round">
+                      <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+                      <polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>
+                    </svg>
+                  </span>
+                  <span id="p-file-title" class="plugin-file-title">01_lower_edc_frame.stl</span>
+                  <span id="p-model-meta" class="plugin-model-meta">79.6 × 36.0 × 8.2 mm</span>
+                </div>
+
+                <nav class="plugin-mode-tabs" aria-label="Viewer tabs">
+                  <button type="button" id="p-tab-objects" class="p-tab active">
+                    <span>Objects</span>
+                    <span id="p-obj-count" class="p-tab-badge">5</span>
+                  </button>
+                  <button type="button" id="p-tab-walkthrough" class="p-tab">
+                    <span>Walkthrough</span>
+                  </button>
+                  <button type="button" id="p-tab-plate" class="p-tab">
+                    <span>Print Plate</span>
+                    <span id="p-plate-count" class="p-tab-badge hidden">1</span>
+                  </button>
+                </nav>
+
+                <div class="plugin-hud-actions">
+                  <button type="button" id="btn-p-measure" class="p-icon-btn" title="CAD Measure">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.4 2.4 0 0 1 0-3.4l2.6-2.6a2.4 2.4 0 0 1 3.4 0Z"/>
+                      <path d="m14.5 12.5 2-2"/><path d="m11.5 9.5 2-2"/><path d="m8.5 6.5 2-2"/>
+                    </svg>
+                  </button>
+                  <button type="button" id="btn-p-xray" class="p-icon-btn" title="X-Ray Mode">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <circle cx="12" cy="12" r="9"/><path d="M12 3v18"/>
+                    </svg>
+                  </button>
+                  <button type="button" id="btn-p-refresh" class="p-icon-btn" title="Refresh">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/>
+                    </svg>
+                  </button>
+                </div>
+              </header>
+
+              <!-- Antigravity AI Working / Reload Overlay Card -->
+              <div id="ai-working-card" class="ai-working-card hidden">
+                <div class="ai-spinner"></div>
+                <div class="ai-working-copy">
+                  <strong id="ai-working-title">Antigravity is working on it…</strong>
+                  <span id="ai-working-sub">Updating parametric CAD &amp; verifying 0 collisions</span>
+                </div>
+              </div>
+
+              <div id="plugin-toast" class="plugin-status-toast hidden">✓ Live Reloaded</div>
+
+              <!-- Right Floating Object List -->
+              <aside id="p-parts-panel" class="plugin-parts-panel">
+                <div class="parts-hdr">
+                  <span id="p-parts-hdr-lbl">Object List</span>
+                  <span id="p-parts-hdr-cnt">5</span>
+                </div>
+                <div id="p-parts-list" class="parts-list"></div>
+              </aside>
+
+              <!-- Walkthrough Scrubber & Bottom Card -->
+              <div id="wk-scrubber" class="wk-scrubber hidden">
+                <div class="wk-track-line"><div id="wk-track-fill" class="wk-track-fill"></div></div>
+                <span class="wk-dot reached" data-step="0"></span>
+                <span class="wk-dot" data-step="1"></span>
+                <span class="wk-dot" data-step="2"></span>
+                <span class="wk-dot" data-step="3"></span>
+                <span class="wk-dot" data-step="4"></span>
+                <span class="wk-dot" data-step="5"></span>
+                <span class="wk-dot" data-step="6"></span>
+              </div>
+
+              <div id="wk-step-card" class="wk-step-card hidden">
+                <div class="wk-step-top">
+                  <span id="wk-phase" class="wk-phase-badge">OVERVIEW</span>
+                  <span id="wk-counter" class="wk-step-counter">STEP 0 / 6</span>
+                </div>
+                <div id="wk-title" class="wk-step-title">Compact Pocket-Safe Carry State</div>
+                <div id="wk-desc" class="wk-step-desc">79.6 × 32.4 × 15.0 mm chassis with utility blade retracted safely inside.</div>
+                <div class="wk-nav-row">
+                  <div id="wk-segs" class="wk-segs"></div>
+                  <div class="wk-btns">
+                    <button type="button" id="wk-prev" class="wk-btn">&lt; Prev</button>
+                    <button type="button" id="wk-next" class="wk-btn">Next &gt;</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Bottom CAD Measure Bar -->
+              <div id="p-measure-bar" class="plugin-measure-bar hidden">
+                <div class="m-tools-row">
+                  <div class="m-seg-group">
+                    <button type="button" id="m-btn-ruler" class="m-seg-btn active">Ruler</button>
+                    <button type="button" id="m-btn-circle" class="m-seg-btn">Circle Dia</button>
+                    <button type="button" id="m-btn-wall" class="m-seg-btn">Wall / Gap</button>
+                  </div>
+                </div>
+                <div id="m-readout" class="m-readout">Click two points on the STL mesh to measure length</div>
+              </div>
+
+              <!-- Bottom 3D Spatial Annotations Dock -->
+              <div id="p-annot-dock" class="plugin-annot-dock hidden">
+                <div class="annot-dock-hdr">
+                  <span id="annot-count-lbl">3D Spatial Annotations (0)</span>
+                  <div class="annot-swatches">
+                    <span class="swatch-dot" style="background:#ff5722"></span>
+                    <span class="swatch-dot" style="background:#f59e0b"></span>
+                    <span class="swatch-dot" style="background:#22d3ee"></span>
+                  </div>
+                </div>
+                <div id="annot-items-mini" class="annot-items-mini"></div>
+                <div class="annot-footer-row">
+                  <input id="annot-note-inp" class="annot-note-inp" type="text" placeholder="Click any # note above to recall its 3D view…" readonly />
+                  <button type="button" id="annot-send-btn" class="annot-send-btn">Send to AI</button>
+                </div>
+              </div>
+
+              <!-- Print Plate Setup Modal -->
+              <div id="plate-setup-modal" class="plate-setup-modal hidden">
+                <div class="plate-setup-box">
+                  <div>
+                    <div class="ps-kicker">FINAL STEP · SLICER HANDOFF</div>
+                    <div class="ps-title">Generate 3MF Build Plate</div>
+                  </div>
+                  <div>
+                    <div class="ps-field-lbl">Build Volume (mm)</div>
+                    <div class="ps-chips">
+                      <button type="button" id="ps-chip-256" class="ps-chip active">256 × 256 × 256 mm</button>
+                      <button type="button" id="ps-chip-180" class="ps-chip">180 × 180 × 180 mm</button>
+                      <button type="button" id="ps-chip-350" class="ps-chip">350 × 350 × 350 mm</button>
+                    </div>
+                  </div>
+                  <div>
+                    <div class="ps-field-lbl">Filament Material</div>
+                    <div class="ps-chips">
+                      <button type="button" id="ps-chip-pla" class="ps-chip">PLA · 4 Walls</button>
+                      <button type="button" id="ps-chip-petg" class="ps-chip active">PETG · Standard</button>
+                      <button type="button" id="ps-chip-asa" class="ps-chip">ASA</button>
+                    </div>
+                  </div>
+                  <button type="button" id="ps-gen-btn" class="ps-gen-btn">Pack 6 Objects onto Build Plate (.3mf)</button>
+                </div>
+              </div>
+
+              <!-- Print Plate Packed Summary Overlay -->
+              <div id="plate-summary-overlay" class="plate-summary-overlay hidden">
+                <div>
+                  <div class="ps-kicker">PLATE 1 · 6 OBJECTS PACKED</div>
+                  <div class="plate-summary-title">256 × 256 mm Build Plate</div>
+                </div>
+                <div class="plate-stats-grid">
+                  <div>
+                    <div class="p-stat-val">30.0 g</div>
+                    <div class="p-stat-lbl">PLA · 4 Walls</div>
+                  </div>
+                  <div>
+                    <div class="p-stat-val">10.06 m</div>
+                    <div class="p-stat-lbl">0 Supports</div>
+                  </div>
+                </div>
+                <button type="button" id="btn-open-slicer" class="open-slicer-btn">
+                  <span>Open 3MF File in Slicer</span>
+                  <span>-&gt;</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Minimal Bottom Presentation Dots (7 Slides: 0..6) -->
+    <div id="deck-dots" class="deck-dots" aria-label="Slide progress">
+      <button type="button" class="deck-dot active" data-slide="0" title="agy-3d-print & Install"></button>
+      <button type="button" class="deck-dot" data-slide="1" title="Why agy-3d-print"></button>
+      <button type="button" class="deck-dot" data-slide="2" title="01 · Describe Your Idea"></button>
+      <button type="button" class="deck-dot" data-slide="3" title="02 · Preview & Measure"></button>
+      <button type="button" class="deck-dot" data-slide="4" title="03 · Scroll Walkthrough"></button>
+      <button type="button" class="deck-dot" data-slide="5" title="04 · 3D Annotate & Iterate"></button>
+      <button type="button" class="deck-dot" data-slide="6" title="05 · Build Plate (.3mf)"></button>
+    </div>
+
+    <!-- Simulated Mouse Pointer, Ripples & Scroll-Wheel Indicator -->
+    <div id="sim-cursor-layer" class="sim-cursor-layer">
+      <div id="sim-cursor" class="sim-cursor hidden">
+        <div id="sim-wheel-widget" class="sim-wheel-widget hidden">
+          <div class="sim-wheel-dot"></div>
+        </div>
+        <svg class="sim-cursor-svg" viewBox="0 0 24 24" fill="none">
+          <path d="M4 2L20 11.2L12.6 13.1L9.3 20.5L4 2Z" fill="#ffffff" stroke="#ff5722" stroke-width="1.8" stroke-linejoin="round"/>
+        </svg>
+        <div id="sim-cursor-badge" class="sim-cursor-badge hidden">Click</div>
+      </div>
+    </div>
+  </div>
+
+  <script src="./sdk-three.js"></script>
+  <script src="./demo-models.js"></script>
+  <script src="./deck.js"></script>
+</body>
+</html>

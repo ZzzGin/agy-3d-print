@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 310" fill="none">
+  <rect width="680" height="310" rx="10" fill="#ffffff"/>
+  <rect x="6" y="6" width="668" height="298" rx="7" stroke="#cbd5e1" stroke-width="1.5"/>
+
+  <defs>
+    <marker id="arrR" viewBox="0 0 10 6" refX="9" refY="3" markerWidth="8" markerHeight="6" orient="auto">
+      <polygon points="0,0 10,3 0,6" fill="#0f172a"/>
+    </marker>
+    <marker id="arrL" viewBox="0 0 10 6" refX="1" refY="3" markerWidth="8" markerHeight="6" orient="auto">
+      <polygon points="10,0 0,3 10,6" fill="#0f172a"/>
+    </marker>
+  </defs>
+
+  <!-- Blade Outer Trapezoid + Dual U-Notches (Exact 62 x 19 mm, 11.5 shoulders, 3.3 notches, 3 bridge) -->
+  <!-- Scale: 1 mm = 7.5 px. Bottom 62mm = 465px (x: 95 .. 560, y: 222). Height 19mm = 142.5px (top y: 79.5). -->
+  <!-- Top spine 32.6mm = 244.5px (x: 205.25 .. 449.75):
+       Left shoulder 11.5mm = 86.25px (205.25 .. 291.5)
+       Notch 1 3.3mm = 24.75px (291.5 .. 316.25), depth 30px (y: 79.5 .. 109.5)
+       Bridge 3.0mm = 22.5px (316.25 .. 338.75)
+       Notch 2 3.3mm = 24.75px (338.75 .. 363.5)
+       Right shoulder 11.5mm = 86.25px (363.5 .. 449.75) -->
+  <path d="M 95 222
+           L 205.25 79.5
+           L 291.5 79.5
+           L 291.5 99.5 A 12.375 12.375 0 0 0 316.25 99.5 L 316.25 79.5
+           L 338.75 79.5
+           L 338.75 99.5 A 12.375 12.375 0 0 0 363.5 99.5 L 363.5 79.5
+           L 449.75 79.5
+           L 560 222 Z"
+        fill="#f8fafc" stroke="#0f172a" stroke-width="2.4" stroke-linejoin="round"/>
+  <!-- Grinding bevel line above cutting edge -->
+  <line x1="99" y1="216.5" x2="556" y2="216.5" stroke="#334155" stroke-width="1.3"/>
+
+  <!-- Bottom 62 mm Dimension -->
+  <line x1="95" y1="228" x2="95" y2="276" stroke="#334155" stroke-width="1.1"/>
+  <line x1="560" y1="228" x2="560" y2="276" stroke="#334155" stroke-width="1.1"/>
+  <line x1="98" y1="266" x2="557" y2="266" stroke="#0f172a" stroke-width="1.3" marker-start="url(#arrL)" marker-end="url(#arrR)"/>
+  <text x="327.5" y="259" text-anchor="middle" font-family="Arial, sans-serif" font-size="18" font-weight="700" fill="#0f172a">62</text>
+
+  <!-- Right 19 mm Height Dimension -->
+  <line x1="456" y1="79.5" x2="615" y2="79.5" stroke="#334155" stroke-width="1.1"/>
+  <line x1="566" y1="222" x2="615" y2="222" stroke="#334155" stroke-width="1.1"/>
+  <line x1="603" y1="82.5" x2="603" y2="219" stroke="#0f172a" stroke-width="1.3" marker-start="url(#arrL)" marker-end="url(#arrR)"/>
+  <text x="595" y="155" text-anchor="middle" transform="rotate(-90 595 155)" font-family="Arial, sans-serif" font-size="18" font-weight="700" fill="#0f172a">19</text>
+
+  <!-- Top Left 11.5 mm Shoulder -->
+  <line x1="205.25" y1="73" x2="205.25" y2="34" stroke="#334155" stroke-width="1.1"/>
+  <line x1="291.5" y1="73" x2="291.5" y2="34" stroke="#334155" stroke-width="1.1"/>
+  <line x1="208" y1="44" x2="289" y2="44" stroke="#0f172a" stroke-width="1.3" marker-start="url(#arrL)" marker-end="url(#arrR)"/>
+  <text x="248.4" y="37" text-anchor="middle" font-family="Arial, sans-serif" font-size="16" font-weight="700" fill="#0f172a">11.5</text>
+
+  <!-- Center 3 mm Bridge -->
+  <line x1="316.25" y1="73" x2="316.25" y2="48" stroke="#334155" stroke-width="1.1"/>
+  <line x1="338.75" y1="73" x2="338.75" y2="48" stroke="#334155" stroke-width="1.1"/>
+  <line x1="292" y1="57" x2="314" y2="57" stroke="#0f172a" stroke-width="1.2" marker-end="url(#arrR)"/>
+  <line x1="363" y1="57" x2="341" y2="57" stroke="#0f172a" stroke-width="1.2" marker-end="url(#arrR)"/>
+  <text x="327.5" y="51" text-anchor="middle" font-family="Arial, sans-serif" font-size="16" font-weight="700" fill="#0f172a">3</text>
+
+  <!-- Notch 3.3 mm Width -->
+  <line x1="338.75" y1="103" x2="338.75" y2="146" stroke="#334155" stroke-width="1.1"/>
+  <line x1="363.5" y1="103" x2="363.5" y2="146" stroke="#334155" stroke-width="1.1"/>
+  <line x1="314" y1="138" x2="336.5" y2="138" stroke="#0f172a" stroke-width="1.2" marker-end="url(#arrR)"/>
+  <line x1="388" y1="138" x2="365.5" y2="138" stroke="#0f172a" stroke-width="1.2" marker-end="url(#arrR)"/>
+  <text x="351.1" y="133" text-anchor="middle" font-family="Arial, sans-serif" font-size="15.5" font-weight="700" fill="#0f172a">3.3</text>
+
+  <!-- Left 52.27 deg Acute Angle Arc -->
+  <path d="M 180 222 A 85 85 0 0 0 147 154.8" stroke="#0f172a" stroke-width="1.2" fill="none" marker-start="url(#arrL)" marker-end="url(#arrR)"/>
+  <text x="176" y="182" transform="rotate(64 176 182)" font-family="Arial, sans-serif" font-size="15.5" font-weight="700" fill="#0f172a">52.27°</text>
+
+  <!-- Right 127.73 deg Spine Angle Arc -->
+  <path d="M 392 79.5 A 58 58 0 0 0 485.3 125.4" stroke="#0f172a" stroke-width="1.2" fill="none" marker-start="url(#arrL)" marker-end="url(#arrR)"/>
+  <text x="415" y="125" transform="rotate(26 415 125)" font-family="Arial, sans-serif" font-size="15.5" font-weight="700" fill="#0f172a">127.73°</text>
+</svg>
