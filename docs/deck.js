@@ -90,8 +90,10 @@
   const ciSolverBox = $('ci-solver-box');
   const ctPartsDone = $('ct-parts-done');
 
-  // Demo App Window Elements (Slides 2–6)
+  // Demo App Window Elements (Slides 2–6) & Skill Window (Slide 7)
   const demoWindow = $('demo-window');
+  const skillWindow = $('skill-window');
+  const skillQaPill = $('skill-qa-pill');
   const demoWindowTitle = $('demo-window-title');
   const agyOnlyView = $('agy-only-view');
   const agyMessages = $('agy-messages');
@@ -1042,11 +1044,13 @@
   function showStoryMode() {
     storyWindow.classList.remove('hidden');
     demoWindow.classList.add('hidden');
+    skillWindow.classList.add('hidden');
   }
 
   function showChatInDemoWindow() {
     storyWindow.classList.add('hidden');
     demoWindow.classList.remove('hidden');
+    skillWindow.classList.add('hidden');
     agyOnlyView.classList.remove('hidden');
     pluginPane.classList.add('hidden');
     demoWindowTitle.textContent = 'Antigravity — Conversation';
@@ -1055,10 +1059,17 @@
   function showPluginInDemoWindow() {
     storyWindow.classList.add('hidden');
     demoWindow.classList.remove('hidden');
+    skillWindow.classList.add('hidden');
     agyOnlyView.classList.add('hidden');
     pluginPane.classList.remove('hidden');
     demoWindowTitle.textContent = '3D Printing Project Viewer — utility-blade-edc';
     mountRendererTo(webglStage);
+  }
+
+  function showSkillMode() {
+    storyWindow.classList.add('hidden');
+    demoWindow.classList.add('hidden');
+    skillWindow.classList.remove('hidden');
   }
 
   // ==========================================================================
@@ -2401,7 +2412,7 @@
         'Zoom out to inspect all 6 packed objects on plate',
         'Click "Open 3MF File in Slicer"',
       ],
-      nextLabel: 'Back to Cover',
+      nextLabel: 'Next: Printability Skill',
       setup(ctx) {
         showPluginInDemoWindow();
         vState.partCount = 6;
@@ -2525,6 +2536,118 @@
           spawnRipple(oBtn.x, oBtn.y, true);
           setCursorBadge('Open .3mf');
           showPluginToast('Opened project.3mf in Slicer — Ready to Print');
+        }
+      },
+    },
+
+    // ------------------------------------------------------------------------
+    // SLIDE 7: BUILT-IN PRINTABILITY SKILL & AUTOMATED VERIFICATION
+    // ------------------------------------------------------------------------
+    {
+      id: 7,
+      duration: 7.4,
+      badge: 'BUILT-IN SKILL',
+      heading: 'Built-In Printability Skill & Verification.',
+      desc: 'A bundled FDM skill shapes geometry for clean printing upfront and verifies every assembly automatically.',
+      beats: [
+        '45° support-free overhangs & teardrop bores',
+        'Anti-warping chamfers, XY loops & fit gaps',
+        'Automated manifold, collision & stability QA',
+      ],
+      nextLabel: 'Back to Cover',
+      setup(ctx) {
+        showSkillMode();
+        simCursor.classList.add('hidden');
+        simWheelWidget.classList.add('hidden');
+        setCursorBadge(null);
+        activateBeat(0);
+
+        for (let i = 0; i < 4; i++) {
+          const card = $(`sk-card-${i}`);
+          if (card) {
+            card.classList.remove('active', 'done');
+            if (i === 0) card.classList.add('active');
+          }
+          const chk = $(`sk-chk-${i}`);
+          const st = $(`sk-st-${i}`);
+          if (chk) chk.classList.remove('checking', 'pass');
+          if (st) st.textContent = 'WAIT';
+        }
+        if (skillQaPill) {
+          skillQaPill.className = 'skill-qa-pill';
+          skillQaPill.textContent = 'WAITING FOR CHECK';
+        }
+        ctx.flags = {};
+      },
+      tick(t, ctx) {
+        const f = ctx.flags;
+
+        const setCardState = (idx, mode) => {
+          const c = $(`sk-card-${idx}`);
+          if (!c) return;
+          c.classList.toggle('active', mode === 'active');
+          c.classList.toggle('done', mode === 'done');
+        };
+
+        const setCheckState = (idx, mode, txt) => {
+          const chk = $(`sk-chk-${idx}`);
+          const st = $(`sk-st-${idx}`);
+          if (chk) {
+            chk.classList.toggle('checking', mode === 'checking');
+            chk.classList.toggle('pass', mode === 'pass');
+          }
+          if (st) st.textContent = txt;
+        };
+
+        if (t >= 0.95 && !f.c1) {
+          f.c1 = true;
+          setCardState(0, 'done');
+          setCardState(1, 'active');
+        }
+        if (t >= 1.95 && !f.c2) {
+          f.c2 = true;
+          activateBeat(1);
+          setCardState(1, 'done');
+          setCardState(2, 'active');
+        }
+        if (t >= 2.95 && !f.c3) {
+          f.c3 = true;
+          setCardState(2, 'done');
+          setCardState(3, 'active');
+        }
+        if (t >= 3.95 && !f.c4) {
+          f.c4 = true;
+          activateBeat(2);
+          setCardState(3, 'done');
+          if (skillQaPill) {
+            skillQaPill.className = 'skill-qa-pill running';
+            skillQaPill.textContent = 'VERIFYING 6 STLs…';
+          }
+          setCheckState(0, 'checking', 'RUN');
+        }
+        if (t >= 4.65 && !f.v0) {
+          f.v0 = true;
+          setCheckState(0, 'pass', 'PASS');
+          setCheckState(1, 'checking', 'RUN');
+        }
+        if (t >= 5.30 && !f.v1) {
+          f.v1 = true;
+          setCheckState(1, 'pass', 'PASS');
+          setCheckState(2, 'checking', 'RUN');
+        }
+        if (t >= 5.95 && !f.v2) {
+          f.v2 = true;
+          setCheckState(2, 'pass', 'PASS');
+          setCheckState(3, 'checking', 'RUN');
+        }
+        if (t >= 6.60 && !f.v3) {
+          f.v3 = true;
+          activateBeat(3);
+          setCheckState(3, 'pass', 'PASS');
+          if (skillQaPill) {
+            skillQaPill.className = 'skill-qa-pill pass';
+            skillQaPill.textContent = '6 / 6 PARTS VERIFIED · PASS';
+          }
         }
       },
     },

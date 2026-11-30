@@ -34,6 +34,7 @@ git clone https://github.com/ZzzGin/agy-3d-print.git ~/.gemini/config/plugins/an
 - **Scroll-Wheel Walkthrough**: Roll your mouse wheel to watch parts assemble and test moving mechanisms via `3d-output/project.html`.
 - **3D Annotate & Recall Views**: Double-click to pin, Shift-drag to circle flaws, click any note to recall its saved camera angle, and let AI hot-reload CAD upgrades.
 - **Multi-Object `.3mf` Build Plate**: Pack all parts onto a calibrated bed with filament estimates and open the `.3mf` file straight in your slicer.
+- **Built-In Printability Skill &amp; Verification**: Automatically applies FDM geometry rules (`<= 45°` support-free overhangs, teardrop bores, anti-warping bottom chamfers &amp; relief grooves, XY layer strength, tuned clearances) and runs manifold, `Z = 0`, swept-collision, and stability checks.
 
 <table>
   <tr>

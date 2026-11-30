@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>agy-3d-print — Interactive Product Deck</title>
-  <link rel="stylesheet" href="./deck.css" />
+  <link rel="stylesheet" href="./deck.css?v=2" />
 </head>
 <body>
   <div id="deck-shell" class="deck-shell">
@@ -568,10 +568,251 @@
             </div>
           </div>
         </div>
+
+        <!-- ================================================================
+             RIGHT MODE 2: BUILT-IN DFAM SKILL & VERIFICATION SUITE (SLIDE 7)
+             ================================================================ -->
+        <div id="skill-window" class="demo-window skill-suite-window hidden">
+          <div class="demo-window-bar skill-title-bar">
+            <div class="traffic-lights" aria-hidden="true">
+              <span class="tl-dot red"></span><span class="tl-dot yellow"></span><span class="tl-dot green"></span>
+            </div>
+            <div class="cad-window-title">
+              <span class="skill-app-tag">BUNDLED SKILL</span>
+              <span>skills/3d-printing-project/SKILL.md</span>
+            </div>
+            <div class="skill-hdr-pill">DFAM + AUTO-QA</div>
+          </div>
+
+          <div class="skill-window-body">
+            <!-- 2x2 Visual Problem -> Fix Cross-Section Schematics -->
+            <div class="skill-dfam-grid">
+              <!-- Card 1: Overhangs & Bores -->
+              <article id="sk-card-0" class="skill-card">
+                <div class="skill-card-hdr">
+                  <span class="skill-card-title">01 · Overhangs &amp; Bores</span>
+                  <span class="skill-card-badge">0 Supports</span>
+                </div>
+                <svg class="skill-schem-svg" viewBox="0 0 380 232" fill="none" aria-label="Overhang and bore schematic">
+                  <!-- Problem Half -->
+                  <rect x="4" y="6" width="174" height="220" rx="10" class="schem-box bad" />
+                  <text x="16" y="26" class="schem-tag bad">NAIVE · &gt;45° SAG</text>
+                  <line x1="16" y1="176" x2="166" y2="176" class="schem-bed" />
+                  <!-- 90 deg cantilever -->
+                  <path d="M22 176V56H102V82H48V176Z" class="schem-part" />
+                  <line x1="48" y1="82" x2="102" y2="82" class="schem-err-line" />
+                  <path d="M52 83Q59 116 66 84Q74 124 82 84Q90 114 98 83" class="schem-droop" />
+                  <!-- Round horizontal bore sagging -->
+                  <path d="M112 56H164V176H112Z" class="schem-part" />
+                  <circle cx="138" cy="112" r="19" class="schem-hole-bg" />
+                  <circle cx="138" cy="112" r="19" class="schem-hole-outline" />
+                  <path d="M123 99Q138 119 153 99" class="schem-droop" />
+                  <text x="91" y="210" text-anchor="middle" class="schem-cap">90° ledge &amp; round bore sag</text>
+
+                  <!-- Arrow -->
+                  <path d="M183 116H196M192 111L197 116L192 121" class="schem-mid-arrow" />
+
+                  <!-- Skill Fix Half -->
+                  <rect x="202" y="6" width="174" height="220" rx="10" class="schem-box ok" />
+                  <text x="214" y="26" class="schem-tag ok">SKILL · &lt;=45° SELF-SUPPORT</text>
+                  <line x1="214" y1="176" x2="364" y2="176" class="schem-bed ok" />
+                  <!-- 45 deg chamfered cantilever -->
+                  <path d="M220 176V56H302V82L246 138V176Z" class="schem-part ok" />
+                  <line x1="246" y1="138" x2="302" y2="82" class="schem-ok-line" />
+                  <text x="284" y="132" class="schem-note ok">45°</text>
+                  <!-- Teardrop bore -->
+                  <path d="M310 56H362V176H310Z" class="schem-part ok" />
+                  <path d="M323.3 101.3L336 88.6L348.7 101.3A18 18 0 1 1 323.3 101.3Z" class="schem-hole-bg" />
+                  <path d="M323.3 101.3L336 88.6L348.7 101.3A18 18 0 1 1 323.3 101.3Z" class="schem-ok-line" />
+                  <text x="289" y="210" text-anchor="middle" class="schem-cap ok">45° bevel + teardrop crown</text>
+                </svg>
+              </article>
+
+              <!-- Card 2: Anti-Warping Bed Adhesion -->
+              <article id="sk-card-1" class="skill-card">
+                <div class="skill-card-hdr">
+                  <span class="skill-card-title">02 · Anti-Warping Base</span>
+                  <span class="skill-card-badge">Flat Z = 0</span>
+                </div>
+                <svg class="skill-schem-svg" viewBox="0 0 380 232" fill="none" aria-label="Anti-warping schematic">
+                  <!-- Problem Half -->
+                  <rect x="4" y="6" width="174" height="220" rx="10" class="schem-box bad" />
+                  <text x="16" y="26" class="schem-tag bad">NAIVE · CORNER PEEL</text>
+                  <line x1="16" y1="172" x2="166" y2="172" class="schem-bed heat" />
+                  <!-- Curled / warped slab -->
+                  <path d="M26 86Q91 100 156 86L152 140Q91 180 30 140Z" class="schem-part" />
+                  <path d="M30 140Q60 165 86 169M152 140Q122 165 96 169" class="schem-err-line" />
+                  <!-- Upward peel arrows -->
+                  <path d="M20 168V134M16 140L20 134L24 140" class="schem-err-arrow" />
+                  <path d="M162 168V134M158 140L162 134L166 140" class="schem-err-arrow" />
+                  <!-- Internal shrink arrows -->
+                  <path d="M52 118H78M73 114L78 118L73 122M130 118H104M109 114L104 118L109 122" class="schem-err-arrow" />
+                  <text x="91" y="210" text-anchor="middle" class="schem-cap">Shrink stress lifts corners</text>
+
+                  <!-- Arrow -->
+                  <path d="M183 116H196M192 111L197 116L192 121" class="schem-mid-arrow" />
+
+                  <!-- Skill Fix Half -->
+                  <rect x="202" y="6" width="174" height="220" rx="10" class="schem-box ok" />
+                  <text x="214" y="26" class="schem-tag ok">SKILL · CHAMFER + RELIEF</text>
+                  <line x1="214" y1="172" x2="364" y2="172" class="schem-bed ok" />
+                  <text x="289" y="72" text-anchor="middle" class="schem-note ok">45° CHAMFER + SLOTS</text>
+                  <!-- Flat slab with 45 deg bottom chamfers + stress-relief slots -->
+                  <path d="M224 90H264V122H272V90H306V122H314V90H354V156L338 172H240L224 156Z" class="schem-part ok" />
+                  <path d="M224 156L240 172H338L354 156" class="schem-ok-line" />
+                  <path d="M264 90V122H272V90M306 90V122H314V90" class="schem-ok-line" />
+                  <text x="289" y="152" text-anchor="middle" class="schem-note ok">Z = 0 FLUSH</text>
+                  <text x="289" y="210" text-anchor="middle" class="schem-cap ok">45° chamfer + relief grooves</text>
+                </svg>
+              </article>
+
+              <!-- Card 3: XY Layer Strength -->
+              <article id="sk-card-2" class="skill-card">
+                <div class="skill-card-hdr">
+                  <span class="skill-card-title">03 · Layer Strength</span>
+                  <span class="skill-card-badge">XY Loops</span>
+                </div>
+                <svg class="skill-schem-svg" viewBox="0 0 380 232" fill="none" aria-label="Layer orientation schematic">
+                  <!-- Problem Half -->
+                  <rect x="4" y="6" width="174" height="220" rx="10" class="schem-box bad" />
+                  <text x="16" y="26" class="schem-tag bad">NAIVE · Z-SEAM SNAP</text>
+                  <line x1="28" y1="176" x2="154" y2="176" class="schem-bed" />
+                  <!-- Standing vertical U-clip split across Z layers -->
+                  <path d="M56 176V124H78V176ZM104 176V124H126V176Z" class="schem-part" />
+                  <path d="M54 108V56H80L76 68V108ZM106 108V68L102 56H128V108Z" class="schem-part" />
+                  <!-- Horizontal weak Z seams -->
+                  <path d="M56 158H78M56 141H78M104 158H126M104 141H126M54 88H76M106 88H128" class="schem-z-lines" />
+                  <!-- Crack across Z seam -->
+                  <path d="M46 116L62 111L72 119L84 114M98 114L110 119L120 111L136 116" class="schem-err-line" />
+                  <!-- Outward pull arrows -->
+                  <path d="M48 68H26M32 63L26 68L32 73M134 68H156M150 63L156 68L150 73" class="schem-err-arrow" />
+                  <text x="91" y="210" text-anchor="middle" class="schem-cap">Tension snaps weak Z seams</text>
+
+                  <!-- Arrow -->
+                  <path d="M183 116H196M192 111L197 116L192 121" class="schem-mid-arrow" />
+
+                  <!-- Skill Fix Half -->
+                  <rect x="202" y="6" width="174" height="220" rx="10" class="schem-box ok" />
+                  <text x="214" y="26" class="schem-tag ok">SKILL · FLAT XY LOOPS</text>
+                  <!-- Clip laid flat on XY bed with continuous concentric filament loops -->
+                  <path d="M242 58H270V136H308V58H336V168H242Z" class="schem-part ok" />
+                  <path d="M249 65V160H329V65" class="schem-ok-line" />
+                  <path d="M256 69V152H322V69" class="schem-loop-inner" />
+                  <path d="M262 73V145H316V73" class="schem-loop-inner" />
+                  <!-- Load arrows resisted cleanly -->
+                  <path d="M236 78H216M222 73L216 78L222 83M342 78H362M356 73L362 78L356 83" class="schem-ok-arrow" />
+                  <text x="289" y="210" text-anchor="middle" class="schem-cap ok">Continuous XY perimeter loops</text>
+                </svg>
+              </article>
+
+              <!-- Card 4: Calibrated Fit Clearances -->
+              <article id="sk-card-3" class="skill-card">
+                <div class="skill-card-hdr">
+                  <span class="skill-card-title">04 · Fit Tolerances</span>
+                  <span class="skill-card-badge">0.12–0.20 mm</span>
+                </div>
+                <svg class="skill-schem-svg" viewBox="0 0 380 232" fill="none" aria-label="Fit tolerance schematic">
+                  <!-- Problem Half -->
+                  <rect x="4" y="6" width="174" height="220" rx="10" class="schem-box bad" />
+                  <text x="16" y="26" class="schem-tag bad">NAIVE · 0.00 mm JAM</text>
+                  <!-- Outer guide slot -->
+                  <path d="M24 72H58V148H124V72H158V174H24Z" class="schem-part" />
+                  <!-- Zero-clearance slider overlapping walls -->
+                  <rect x="56" y="56" width="70" height="94" rx="4" class="schem-jam-part" />
+                  <line x1="58" y1="68" x2="58" y2="148" class="schem-err-line thick" />
+                  <line x1="124" y1="68" x2="124" y2="148" class="schem-err-line thick" />
+                  <text x="91" y="108" text-anchor="middle" class="schem-note bad">0.00 mm</text>
+                  <text x="91" y="210" text-anchor="middle" class="schem-cap">Nominal walls fuse &amp; bind</text>
+
+                  <!-- Arrow -->
+                  <path d="M183 116H196M192 111L197 116L192 121" class="schem-mid-arrow" />
+
+                  <!-- Skill Fix Half -->
+                  <rect x="202" y="6" width="174" height="220" rx="10" class="schem-box ok" />
+                  <text x="214" y="26" class="schem-tag ok">SKILL · TUNED CLEARANCE</text>
+                  <!-- Outer guide slot -->
+                  <path d="M222 72H256V150H322V72H356V174H222Z" class="schem-part ok" />
+                  <!-- Calibrated slider with clean 0.20 mm gap -->
+                  <rect x="264" y="56" width="50" height="84" rx="4" class="schem-slider-ok" />
+                  <!-- Highlighted gap channels -->
+                  <line x1="260" y1="70" x2="260" y2="144" class="schem-gap-guide" />
+                  <line x1="318" y1="70" x2="318" y2="144" class="schem-gap-guide" />
+                  <text x="289" y="108" text-anchor="middle" class="schem-note ok">0.20 mm</text>
+                  <path d="M289 68V86M285 74L289 68L293 74" class="schem-ok-arrow" />
+                  <text x="289" y="210" text-anchor="middle" class="schem-cap ok">Smooth sliding &amp; snug fits</text>
+                </svg>
+              </article>
+            </div>
+
+            <!-- Automated Mathematical & Visual Verification Pipeline -->
+            <div class="skill-verify-bar">
+              <div class="skill-verify-hdr">
+                <div class="skill-verify-title-wrap">
+                  <span class="skill-verify-kicker">AUTOMATED VERIFICATION</span>
+                  <code class="skill-verify-cmd">verify_stl_project.mjs</code>
+                </div>
+                <span id="skill-qa-pill" class="skill-qa-pill">WAITING FOR CHECK</span>
+              </div>
+
+              <div class="skill-verify-grid">
+                <div id="sk-chk-0" class="skill-chk-item">
+                  <div class="skill-chk-top">
+                    <svg class="skill-chk-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8">
+                      <polygon points="10,2 18,6.5 18,13.5 10,18 2,13.5 2,6.5" />
+                      <polyline points="2,6.5 10,11 18,6.5" />
+                      <line x1="10" y1="11" x2="10" y2="18" />
+                    </svg>
+                    <span id="sk-st-0" class="skill-chk-state">WAIT</span>
+                  </div>
+                  <strong class="skill-chk-name">2-Manifold Mesh</strong>
+                  <span class="skill-chk-meta">0 open or bad edges</span>
+                </div>
+
+                <div id="sk-chk-1" class="skill-chk-item">
+                  <div class="skill-chk-top">
+                    <svg class="skill-chk-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8">
+                      <rect x="4" y="5" width="12" height="9" rx="1.5" />
+                      <line x1="2" y1="15" x2="18" y2="15" />
+                    </svg>
+                    <span id="sk-st-1" class="skill-chk-state">WAIT</span>
+                  </div>
+                  <strong class="skill-chk-name">Z = 0 Bed Seating</strong>
+                  <span class="skill-chk-meta">100% flat first layer</span>
+                </div>
+
+                <div id="sk-chk-2" class="skill-chk-item">
+                  <div class="skill-chk-top">
+                    <svg class="skill-chk-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8">
+                      <rect x="2.5" y="5.5" width="6.5" height="9" rx="1" />
+                      <rect x="11" y="5.5" width="6.5" height="9" rx="1" />
+                      <line x1="9.8" y1="3.5" x2="9.8" y2="16.5" stroke-dasharray="2 2" />
+                    </svg>
+                    <span id="sk-st-2" class="skill-chk-state">WAIT</span>
+                  </div>
+                  <strong class="skill-chk-name">Swept Collision</strong>
+                  <span class="skill-chk-meta">0 motion overlaps</span>
+                </div>
+
+                <div id="sk-chk-3" class="skill-chk-item">
+                  <div class="skill-chk-top">
+                    <svg class="skill-chk-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8">
+                      <circle cx="10" cy="8" r="3" />
+                      <line x1="10" y1="11" x2="10" y2="16" />
+                      <line x1="4" y1="16.5" x2="16" y2="16.5" />
+                    </svg>
+                    <span id="sk-st-3" class="skill-chk-state">WAIT</span>
+                  </div>
+                  <strong class="skill-chk-name">Stability &amp; Visual QA</strong>
+                  <span class="skill-chk-meta">CoM + frame audit</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
-    <!-- Minimal Bottom Presentation Dots (7 Slides: 0..6) -->
+    <!-- Minimal Bottom Presentation Dots (8 Slides: 0..7) -->
     <div id="deck-dots" class="deck-dots" aria-label="Slide progress">
       <button type="button" class="deck-dot active" data-slide="0" title="agy-3d-print & Install"></button>
       <button type="button" class="deck-dot" data-slide="1" title="Why agy-3d-print"></button>
@@ -580,6 +821,7 @@
       <button type="button" class="deck-dot" data-slide="4" title="03 · Scroll Walkthrough"></button>
       <button type="button" class="deck-dot" data-slide="5" title="04 · 3D Annotate & Iterate"></button>
       <button type="button" class="deck-dot" data-slide="6" title="05 · Build Plate (.3mf)"></button>
+      <button type="button" class="deck-dot" data-slide="7" title="Built-In Printability Skill & QA"></button>
     </div>
 
     <!-- Simulated Mouse Pointer, Ripples & Scroll-Wheel Indicator -->
@@ -598,6 +840,6 @@
 
   <script src="./sdk-three.js"></script>
   <script src="./demo-models.js"></script>
-  <script src="./deck.js"></script>
+  <script src="./deck.js?v=2"></script>
 </body>
 </html>
