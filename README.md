@@ -15,11 +15,13 @@
 
 ## Install
 
-```bash
-agy plugin install https://github.com/ZzzGin/agy-3d-print
+Paste this prompt into **Google Antigravity** chat:
+
+```text
+Install https://github.com/ZzzGin/agy-3d-print into ~/.gemini/config/plugins/antigravity-3d-print
 ```
 
-Or clone manually into your Antigravity plugins directory:
+Or clone directly via terminal (prebuilt assets included — loads automatically with no CLI or build step):
 
 ```bash
 git clone https://github.com/ZzzGin/agy-3d-print.git ~/.gemini/config/plugins/antigravity-3d-print

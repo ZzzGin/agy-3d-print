@@ -157,14 +157,24 @@
     wkSegs.appendChild(seg);
   }
 
-  // Copy Install Command Button on Cover Slide
+  // Copy Install Prompt & Terminal Clone Buttons on Cover Slide
   $('btn-copy-install').addEventListener('click', () => {
-    const raw = 'agy plugin install https://github.com/ZzzGin/agy-3d-print';
+    const raw = 'Install https://github.com/ZzzGin/agy-3d-print into ~/.gemini/config/plugins/antigravity-3d-print';
     if (navigator.clipboard) navigator.clipboard.writeText(raw).catch(() => {});
     const btn = $('btn-copy-install');
     btn.textContent = 'Copied ✓';
-    setTimeout(() => { btn.textContent = 'Copy'; }, 1800);
+    setTimeout(() => { btn.textContent = 'Copy Prompt'; }, 1800);
   });
+
+  const btnCopyGit = $('btn-copy-git');
+  if (btnCopyGit) {
+    btnCopyGit.addEventListener('click', () => {
+      const raw = 'git clone https://github.com/ZzzGin/agy-3d-print.git ~/.gemini/config/plugins/antigravity-3d-print';
+      if (navigator.clipboard) navigator.clipboard.writeText(raw).catch(() => {});
+      btnCopyGit.textContent = 'Copied ✓';
+      setTimeout(() => { btnCopyGit.textContent = 'Copy'; }, 1800);
+    });
+  }
 
   // ==========================================================================
   // 3. Three.js Carbon Forge WebGL Studio
