@@ -128,6 +128,9 @@ html, body {
 }
 
 .repo-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   font-family: var(--font-mono);
   font-size: 14px;
   font-weight: 700;
@@ -136,6 +139,16 @@ html, body {
   background: var(--bg-panel);
   border: 1.5px solid var(--card-border);
   color: var(--fg-2);
+  text-decoration: none;
+  cursor: pointer;
+  transition: all 0.18s var(--ease-out);
+}
+
+.repo-pill:hover {
+  border-color: var(--primary);
+  color: var(--fg);
+  background: var(--primary-soft);
+  transform: translateY(-1px);
 }
 
 .cover-title {
