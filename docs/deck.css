@@ -253,10 +253,10 @@ html, body {
   min-width: 0;
   font-family: var(--font-mono);
   font-size: 12px;
+  line-height: 1.45;
   color: #94a3b8;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  word-break: break-all;
 }
 
 .copy-btn-sm {
@@ -885,19 +885,178 @@ html, body {
   display: block;
 }
 
-.cad-vp-hud {
+/* Prominent Narrative Elapsed-Time Stage inside CAD Viewport */
+.cad-time-stage {
   position: absolute;
   top: 10px;
-  left: 10px;
+  left: 12px;
+  right: 12px;
+  z-index: 7;
+  padding: 12px 15px;
+  border-radius: 12px;
+  background: rgba(11, 16, 25, 0.92);
+  backdrop-filter: blur(10px);
+  border: 1.5px solid rgba(56, 189, 248, 0.35);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.50);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  transition: border-color 0.3s ease, box-shadow 0.3s ease;
+}
+
+.cad-time-stage.stage-warn {
+  border-color: rgba(245, 158, 11, 0.65);
+  box-shadow: 0 12px 30px rgba(245, 158, 11, 0.14);
+}
+
+.cad-time-stage.stage-late {
+  border-color: rgba(255, 87, 34, 0.78);
+  box-shadow: 0 14px 34px rgba(255, 87, 34, 0.22);
+}
+
+.cad-time-stage.stage-danger {
+  border-color: #f43f5e;
+  background: rgba(28, 10, 18, 0.94);
+  box-shadow: 0 16px 40px rgba(244, 63, 94, 0.34);
+}
+
+.cad-time-main-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.cad-time-clock-col {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex-shrink: 0;
+  padding-right: 16px;
+  border-right: 1px solid rgba(255, 255, 255, 0.10);
+}
+
+.cad-time-kicker {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.10em;
+  color: #94a3b8;
+}
+
+.cad-big-clock-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.cad-big-clock {
+  font-family: var(--font-mono);
+  font-size: clamp(28px, 2.7vw, 38px);
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  color: #38bdf8;
+  transition: color 0.25s ease;
+}
+
+.cad-time-stage.stage-warn .cad-big-clock { color: #fbbf24; }
+.cad-time-stage.stage-late .cad-big-clock { color: #ff7a33; }
+.cad-time-stage.stage-danger .cad-big-clock { color: #fb7185; }
+
+.cad-big-unit {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 800;
+  color: #94a3b8;
+}
+
+.cad-time-story-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cad-story-phase {
+  align-self: flex-start;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.cad-time-stage.stage-warn .cad-story-phase {
+  background: rgba(245, 158, 11, 0.20);
+  color: #fde68a;
+}
+
+.cad-time-stage.stage-late .cad-story-phase {
+  background: rgba(255, 87, 34, 0.24);
+  color: #fdba74;
+}
+
+.cad-time-stage.stage-danger .cad-story-phase {
+  background: rgba(244, 63, 94, 0.28);
+  color: #fecdd3;
+}
+
+.cad-story-quote {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.32;
+  color: #f1f5f9;
+}
+
+.cad-time-meter-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.cad-time-bar-track {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.cad-time-bar-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8 0%, #fbbf24 45%, #ff5722 75%, #f43f5e 100%);
+  transition: width 0.1s linear;
+}
+
+.cad-parts-ratio {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #94a3b8;
+  flex-shrink: 0;
+}
+
+.cad-vp-hud {
+  position: absolute;
+  top: 148px;
+  left: 12px;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 10px;
+  padding: 4px 9px;
   border-radius: 6px;
-  background: rgba(11, 16, 24, 0.86);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(11, 16, 24, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.10);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
   color: #cbd5e1;
 }
@@ -945,64 +1104,96 @@ html, body {
 .cad-takeover-card {
   position: absolute;
   inset: 14px;
-  z-index: 12;
+  z-index: 14;
   border-radius: 14px;
   padding: 22px 24px;
-  background: rgba(11, 14, 20, 0.94);
-  backdrop-filter: blur(10px);
-  border: 1.5px solid rgba(255, 87, 34, 0.65);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.8);
+  background: rgba(10, 13, 19, 0.96);
+  backdrop-filter: blur(12px);
+  border: 1.5px solid rgba(255, 87, 34, 0.68);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.84);
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 14px;
+  gap: 16px;
   animation: msgIn 0.35s var(--ease-out);
 }
 
-.cad-tk-kicker {
+.cad-tk-compare {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 12px;
+}
+
+.cad-tk-box {
+  padding: 13px 15px;
+  border-radius: 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cad-tk-box.old {
+  background: rgba(244, 63, 94, 0.12);
+  border: 1.5px solid rgba(244, 63, 94, 0.45);
+}
+
+.cad-tk-box.new {
+  background: rgba(16, 185, 129, 0.14);
+  border: 1.5px solid rgba(16, 185, 129, 0.58);
+  box-shadow: 0 0 28px rgba(16, 185, 129, 0.18);
+}
+
+.tk-lbl {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 10.5px;
   font-weight: 800;
   letter-spacing: 0.08em;
-  color: #f43f5e;
+  color: #94a3b8;
+}
+
+.cad-tk-box.old .tk-lbl { color: #fda4af; }
+.cad-tk-box.new .tk-lbl { color: #6ee7b7; }
+
+.tk-time {
+  font-family: var(--font-mono);
+  font-size: clamp(24px, 2.2vw, 32px);
+  font-weight: 900;
+  line-height: 1.05;
+}
+
+.cad-tk-box.old .tk-time { color: #fb7185; }
+.cad-tk-box.new .tk-time { color: #34d399; }
+
+.tk-meta {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #cbd5e1;
+}
+
+.cad-tk-vs {
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 900;
+  color: var(--primary);
 }
 
 .cad-tk-title {
-  font-size: clamp(20px, 1.8vw, 26px);
+  font-size: clamp(19px, 1.65vw, 24px);
   font-weight: 850;
-  line-height: 1.2;
+  line-height: 1.24;
   color: #f8fafc;
 }
 
-.cad-tk-divider {
-  height: 1px;
-  background: rgba(255, 255, 255, 0.12);
-}
-
 .cad-tk-solution {
-  padding: 14px 16px;
+  padding: 13px 16px;
   border-radius: 11px;
   background: linear-gradient(135deg, rgba(255, 87, 34, 0.18), rgba(16, 185, 129, 0.10));
   border: 1px solid rgba(255, 87, 34, 0.48);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.cad-tk-badge {
-  align-self: flex-start;
-  padding: 3px 9px;
-  border-radius: 5px;
-  background: var(--primary);
-  color: #fff;
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
 }
 
 .cad-tk-desc {
-  font-size: 15px;
+  font-size: 14.5px;
   line-height: 1.48;
   color: #e2e8f0;
 }

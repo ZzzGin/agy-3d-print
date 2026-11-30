@@ -70,6 +70,13 @@
   const cadSimCtx = cadSimCanvas.getContext('2d');
   const cadViewportWrap = $('cad-viewport-wrap');
   const cadClockPill = $('cad-clock-pill');
+  const cadTimeStage = $('cad-time-stage');
+  const cadBigClock = $('cad-big-clock');
+  const cadBigUnit = $('cad-big-unit');
+  const cadStoryPhase = $('cad-story-phase');
+  const cadStoryQuote = $('cad-story-quote');
+  const cadTimeBarFill = $('cad-time-bar-fill');
+  const cadPartsRatio = $('cad-parts-ratio');
   const cadModeLbl = $('cad-mode-lbl');
   const cadDofLbl = $('cad-dof-lbl');
   const cadErrorBanner = $('cad-error-banner');
@@ -1073,9 +1080,9 @@
   function getCadMetrics() {
     const w = Math.max(1, cadViewportWrap.clientWidth);
     const h = Math.max(1, cadViewportWrap.clientHeight);
-    const scale = Math.min(w / 128, h / 88);
+    const scale = Math.min(w / 132, h / 98);
     const cx = w * 0.50;
-    const cy = h * 0.53;
+    const cy = h * 0.61;
     return { w, h, scale, cx, cy };
   }
 
@@ -1394,14 +1401,14 @@
     // ------------------------------------------------------------------------
     {
       id: 1,
-      duration: 11.4,
+      duration: 12.2,
       badge: 'WHY AGY-3D-PRINT',
       heading: 'Everyday Sparks Fade When CAD Takes Hours.',
-      desc: 'You get a sudden idea for a useful 3D print—until you face constraints, dimensions, extrusions, and fillet errors in traditional CAD. An hour slips by, and the idea is abandoned.',
+      desc: 'You get a sudden idea for a useful 3D print—until you watch an hour and a half vanish into sketch constraints, extrusions, and solver errors, and abandon the idea.',
       beats: [
-        'Sketch profiles, snap vertices & type dimensions by hand',
-        'Extrude solids, cut slots & battle over-constrained solver errors',
-        '1 hr 25 min later, only 1 of 6 parts is half-built — spark fades',
+        '00:00 -> 00:40 · “Quick 10-min idea” turns into tedious 2D constraints',
+        '00:40 -> 01:25 hrs · Extrude 1 rough block, hit red fillet solver errors',
+        '85 mins wasted on 1 of 6 parts -> Spark dies (vs ~3 mins with AI)',
       ],
       nextLabel: 'Next: Describe Your Idea',
       setup(ctx) {
@@ -1418,8 +1425,16 @@
         cadSimState.filletErr = false;
         cadSimState.errPulse = 0;
 
-        cadClockPill.textContent = 'ELAPSED 00:00';
+        cadClockPill.textContent = '0 / 6 PARTS';
         cadClockPill.classList.remove('danger');
+        cadTimeStage.className = 'cad-time-stage';
+        cadBigClock.textContent = '00:00';
+        cadBigUnit.textContent = 'min';
+        cadStoryPhase.textContent = 'INITIAL SPARK';
+        cadStoryQuote.textContent = '“Just a quick pocket blade holder — 10 mins max.”';
+        cadTimeBarFill.style.width = '0%';
+        cadPartsRatio.textContent = '0 / 6 PARTS';
+
         cadModeLbl.textContent = 'ACTIVE: SKETCH PLANE XY';
         cadDofLbl.textContent = 'Unconstrained';
         cadDofLbl.classList.remove('err');
@@ -1446,7 +1461,7 @@
         cadCoords.textContent = 'X: 0.00  Y: 0.00  Z: 0.00 mm';
 
         const vp = getElCenterInShell(cadViewportWrap);
-        setCursorXY(vp.x, vp.y);
+        setCursorXY(vp.x, vp.y + 40);
         activateBeat(0);
         ctx.flags = {};
         renderCadWorkbench();
@@ -1454,11 +1469,32 @@
       tick(t, ctx) {
         const f = ctx.flags;
 
+        // Dramatic narrative clock climbing 00:00 -> 01:25 hrs over 0..8.2s
         const mins = Math.min(85, Math.floor(clamp(t / 8.0, 0, 1) * 85));
         const hh = String(Math.floor(mins / 60)).padStart(2, '0');
         const mm = String(mins % 60).padStart(2, '0');
-        cadClockPill.textContent = `ELAPSED ${hh}:${mm} hrs`;
-        if (mins >= 60) cadClockPill.classList.add('danger');
+        cadBigClock.textContent = `${hh}:${mm}`;
+        cadBigUnit.textContent = mins >= 60 ? 'hrs' : 'min';
+        cadTimeBarFill.style.width = `${clamp((mins / 85) * 100, 0, 100)}%`;
+
+        if (mins < 22) {
+          cadTimeStage.className = 'cad-time-stage';
+          cadStoryPhase.textContent = 'INITIAL SPARK';
+          cadStoryQuote.textContent = '“Just a quick pocket blade holder — 10 mins max.”';
+        } else if (mins < 48) {
+          cadTimeStage.className = 'cad-time-stage stage-warn';
+          cadStoryPhase.textContent = 'TEDIOUS SKETCHING';
+          cadStoryQuote.textContent = '“30+ mins in… still typing sketch dimensions & fixing DOF.”';
+        } else if (mins < 72) {
+          cadTimeStage.className = 'cad-time-stage stage-late';
+          cadStoryPhase.textContent = 'LOSING STEAM';
+          cadStoryQuote.textContent = '“Nearly an hour gone — and I only have 1 rough base block.”';
+        } else {
+          cadTimeStage.className = 'cad-time-stage stage-danger';
+          cadClockPill.classList.add('danger');
+          cadStoryPhase.textContent = 'FRUSTRATION PEAKS';
+          cadStoryQuote.textContent = '“1 hr 25 min wasted. Fillet broke. 5 parts still unbuilt.”';
+        }
 
         if (t < 0.6) {
           const u = easeOutCubic(t / 0.55);
@@ -1556,6 +1592,8 @@
           setCursorBadge(`Pull +${(u * 8.2).toFixed(1)} mm`);
           ciD4.textContent = `${(u * 8.2).toFixed(2)} mm`;
           ctPartsDone.textContent = 'Completed: 1 / 6 (16%)';
+          cadPartsRatio.textContent = '1 / 6 PARTS';
+          cadClockPill.textContent = '1 / 6 PARTS';
         }
         if (t >= 5.8 && !f.cutTool) {
           f.cutTool = true;
