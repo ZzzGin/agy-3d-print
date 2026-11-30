@@ -1,18 +1,17 @@
 /**
- * Bottom-left 3D axis gizmo for the Objects tab.
+ * Bottom-left 3D axis gizmo for the Objects tab — Carbon Forge Machined Edition.
  *
- * Draws the STL coordinate frame (X red, Y green, Z blue — Z is the print-up
- * axis) projected from the live camera orientation, depth-sorted so the axis
- * pointing toward the viewer is drawn on top. Clicking an axis bubble snaps the
- * camera to the matching orthographic-style view (Top / Front / Right / ...).
+ * Draws the STL coordinate frame (X Signal Orange, Y Laser Emerald, Z Cyan-Blue —
+ * Z is the print-up axis) projected from the live camera orientation, depth-sorted
+ * with machined rounded-square caps. Clicking an axis snaps the camera view.
  */
 import * as THREE from 'three';
 
 // Three.js world -> STL frame: STL X = world X, STL Y = world -Z, STL Z = world Y
 const AXES = [
-  { label: 'X', dir: new THREE.Vector3(1, 0, 0), color: '#ef4444', pos: 'right', neg: 'left' },
-  { label: 'Y', dir: new THREE.Vector3(0, 0, -1), color: '#22c55e', pos: 'back', neg: 'front' },
-  { label: 'Z', dir: new THREE.Vector3(0, 1, 0), color: '#3b82f6', pos: 'top', neg: 'bottom' },
+  { label: 'X', dir: new THREE.Vector3(1, 0, 0), color: '#ff5722', pos: 'right', neg: 'left' },
+  { label: 'Y', dir: new THREE.Vector3(0, 0, -1), color: '#10b981', pos: 'back', neg: 'front' },
+  { label: 'Z', dir: new THREE.Vector3(0, 1, 0), color: '#38bdf8', pos: 'top', neg: 'bottom' },
 ];
 
 const VIEW_NAMES = {
@@ -57,8 +56,8 @@ export class AxisGizmo {
   }
 
   resize() {
-    const w = this.canvas.clientWidth || 92;
-    const h = this.canvas.clientHeight || 92;
+    const w = this.canvas.clientWidth || 90;
+    const h = this.canvas.clientHeight || 90;
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.canvas.width = Math.round(w * this.dpr);
     this.canvas.height = Math.round(h * this.dpr);
@@ -87,7 +86,7 @@ export class AxisGizmo {
     const h = this.canvas.height / this.dpr;
     const cx = w / 2;
     const cy = h / 2;
-    const R = Math.min(w, h) * 0.32;
+    const R = Math.min(w, h) * 0.31;
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
@@ -117,38 +116,38 @@ export class AxisGizmo {
       const facing = 0.55 + 0.45 * Math.max(0, it.z);
       if (it.positive) {
         ctx.strokeStyle = it.ax.color;
-        ctx.globalAlpha = 0.85 * facing;
+        ctx.globalAlpha = 0.88 * facing;
         ctx.lineWidth = 2.2;
         ctx.beginPath();
         ctx.moveTo(cx, cy);
         ctx.lineTo(it.x, it.y);
         ctx.stroke();
 
-        const r = hovered ? 9.5 : 8;
+        const half = hovered ? 8.5 : 7.5;
         ctx.globalAlpha = 1;
         ctx.beginPath();
-        ctx.arc(it.x, it.y, r, 0, Math.PI * 2);
+        ctx.roundRect(it.x - half, it.y - half, half * 2, half * 2, 3.5);
         ctx.fillStyle = it.ax.color;
         ctx.fill();
         if (hovered) {
-          ctx.lineWidth = 2;
+          ctx.lineWidth = 1.8;
           ctx.strokeStyle = '#ffffff';
           ctx.stroke();
         }
         ctx.fillStyle = '#ffffff';
-        ctx.font = '700 10px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+        ctx.font = '800 9.5px ui-monospace, SFMono-Regular, Menlo, monospace';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(it.ax.label, it.x, it.y + 0.5);
-        this.hitTargets.push({ view: it.view, x: it.x, y: it.y, r });
+        this.hitTargets.push({ view: it.view, x: it.x, y: it.y, r: half + 1.5 });
       } else {
-        const r = hovered ? 7 : 5.5;
-        ctx.globalAlpha = hovered ? 0.9 : 0.5 * facing;
+        const half = hovered ? 6 : 4.5;
+        ctx.globalAlpha = hovered ? 0.92 : 0.48 * facing;
         ctx.beginPath();
-        ctx.arc(it.x, it.y, r, 0, Math.PI * 2);
+        ctx.roundRect(it.x - half, it.y - half, half * 2, half * 2, 2.5);
         ctx.fillStyle = it.ax.color;
         ctx.fill();
-        this.hitTargets.push({ view: it.view, x: it.x, y: it.y, r });
+        this.hitTargets.push({ view: it.view, x: it.x, y: it.y, r: half + 2 });
       }
     }
     ctx.globalAlpha = 1;

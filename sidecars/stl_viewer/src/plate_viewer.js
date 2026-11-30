@@ -16,9 +16,10 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { strFromU8, unzipSync } from 'three/examples/jsm/libs/fflate.module.js';
+import { drawTetheredCallouts, hitTestCallout } from './callout_renderer.js';
 import { isDarkTheme } from './viewer.js';
 
-const PART_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4', '#f97316', '#14b8a6'];
+const PART_COLORS = ['#ff5722', '#38bdf8', '#10b981', '#f59e0b', '#94a3b8', '#a855f7', '#ec4899', '#14b8a6'];
 
 let nextPlateAnnotUid = 1;
 
@@ -430,6 +431,22 @@ function buildCreaseEdges(geometry, thresholdDeg = 28) {
   return outGeo;
 }
 
+function makeCarbonRectPattern(ctx, dark) {
+  const tile = document.createElement('canvas');
+  tile.width = 16;
+  tile.height = 16;
+  const tctx = tile.getContext('2d');
+  tctx.fillStyle = dark ? '#1b1f27' : '#e2e4e1';
+  tctx.fillRect(0, 0, 16, 16);
+  tctx.fillStyle = dark ? '#222732' : '#d8dbd7';
+  tctx.fillRect(0, 0, 8, 8);
+  tctx.fillRect(8, 8, 8, 8);
+  tctx.fillStyle = dark ? 'rgba(255,255,255,0.025)' : 'rgba(0,0,0,0.025)';
+  tctx.fillRect(0, 4, 8, 4);
+  tctx.fillRect(8, 12, 8, 4);
+  return ctx.createPattern(tile, 'repeat');
+}
+
 function createRectPlateTexture(bedW, bedD, printerLabel, maxAniso = 4, dark = true) {
   const maxDim = Math.max(bedW, bedD, 100);
   const scale = 2048 / maxDim;
@@ -442,19 +459,28 @@ function createRectPlateTexture(bedW, bedD, printerLabel, maxAniso = 4, dark = t
 
   const pal = dark
     ? {
-        g0: '#5a6472', g1: '#4b5462', g2: '#3e4653',
-        minor: 'rgba(255, 255, 255, 0.09)', major: 'rgba(255, 255, 255, 0.2)',
-        axis: 'rgba(255, 255, 255, 0.3)', border: 'rgba(255, 255, 255, 0.32)',
+        vignette: 'rgba(8, 10, 14, 0.42)',
+        minor: 'rgba(255, 255, 255, 0.075)',
+        major: 'rgba(255, 255, 255, 0.19)',
+        axis: 'rgba(255, 255, 255, 0.28)',
+        border: 'rgba(255, 87, 34, 0.62)',
+        innerBorder: 'rgba(255, 255, 255, 0.14)',
         label: 'rgba(255, 255, 255, 0.58)',
+        accent: '#ff5722',
       }
     : {
-        g0: '#f1f3f6', g1: '#e6e9ee', g2: '#d9dde4',
-        minor: 'rgba(15, 23, 42, 0.07)', major: 'rgba(15, 23, 42, 0.15)',
-        axis: 'rgba(15, 23, 42, 0.24)', border: 'rgba(15, 23, 42, 0.22)',
-        label: 'rgba(15, 23, 42, 0.46)',
+        vignette: 'rgba(15, 23, 42, 0.10)',
+        minor: 'rgba(15, 23, 42, 0.065)',
+        major: 'rgba(15, 23, 42, 0.16)',
+        axis: 'rgba(15, 23, 42, 0.24)',
+        border: 'rgba(255, 77, 0, 0.55)',
+        innerBorder: 'rgba(15, 23, 42, 0.15)',
+        label: 'rgba(15, 23, 42, 0.50)',
+        accent: '#ff4d00',
       };
 
-  const r = Math.max(20, Math.round(8 * scale));
+  const r = Math.max(20, Math.round(7 * scale));
+  const margin = 14;
   const rr = (x, y, w, h, rad) => {
     ctx.beginPath();
     ctx.moveTo(x + rad, y);
@@ -466,13 +492,22 @@ function createRectPlateTexture(bedW, bedD, printerLabel, maxAniso = 4, dark = t
   };
 
   ctx.save();
-  rr(4, 4, cw - 8, ch - 8, r);
+  ctx.beginPath();
+  ctx.moveTo(margin + r, margin);
+  ctx.arcTo(cw - margin, margin, cw - margin, ch - margin, r);
+  ctx.arcTo(cw - margin, ch - margin, margin, ch - margin, r);
+  ctx.arcTo(margin, ch - margin, margin, margin, r);
+  ctx.arcTo(margin, margin, cw - margin, margin, r);
+  ctx.closePath();
+  ctx.roundRect(cw * 0.39, ch - margin - 5, cw * 0.22, margin + 3, 7);
   ctx.clip();
 
-  const grad = ctx.createRadialGradient(cw * 0.5, ch * 0.46, Math.min(cw, ch) * 0.04, cw * 0.5, ch * 0.5, Math.max(cw, ch) * 0.75);
-  grad.addColorStop(0, pal.g0);
-  grad.addColorStop(0.6, pal.g1);
-  grad.addColorStop(1, pal.g2);
+  ctx.fillStyle = makeCarbonRectPattern(ctx, dark);
+  ctx.fillRect(0, 0, cw, ch);
+
+  const grad = ctx.createRadialGradient(cw * 0.5, ch * 0.46, Math.min(cw, ch) * 0.06, cw * 0.5, ch * 0.5, Math.max(cw, ch) * 0.76);
+  grad.addColorStop(0, 'rgba(255,255,255,0.03)');
+  grad.addColorStop(1, pal.vignette);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, cw, ch);
 
@@ -513,11 +548,16 @@ function createRectPlateTexture(bedW, bedD, printerLabel, maxAniso = 4, dark = t
   ctx.moveTo(0, ch * 0.5); ctx.lineTo(cw, ch * 0.5);
   ctx.stroke();
 
-  // Printable keep-out inset border
+  // Printable keep-out inset border + Signal Orange outer perimeter trim
   const inset = Math.round(6 * scale);
-  rr(inset, inset, cw - inset * 2, ch - inset * 2, Math.max(10, r - 8));
+  rr(inset, inset, cw - inset * 2, ch - inset * 2, Math.max(10, r - 6));
+  ctx.strokeStyle = pal.innerBorder;
+  ctx.lineWidth = 2.4;
+  ctx.stroke();
+
+  rr(margin + 2, margin + 2, cw - (margin + 2) * 2, ch - (margin + 2) * 2, Math.max(12, r - 2));
   ctx.strokeStyle = pal.border;
-  ctx.lineWidth = 3;
+  ctx.lineWidth = 3.8;
   ctx.stroke();
 
   // Front-left (0, 0) X/Y axes
@@ -526,17 +566,17 @@ function createRectPlateTexture(bedW, bedD, printerLabel, maxAniso = 4, dark = t
   const axisPx = Math.round(Math.min(130, Math.min(cw, ch) * 0.085));
   ctx.lineCap = 'round';
   ctx.lineWidth = 6;
-  ctx.strokeStyle = '#ef4444';
+  ctx.strokeStyle = pal.accent;
   ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(ox + axisPx, oy); ctx.stroke();
-  ctx.strokeStyle = '#22c55e';
+  ctx.strokeStyle = '#10b981';
   ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(ox, oy - axisPx); ctx.stroke();
 
   // Printer + bed size watermark
   ctx.fillStyle = pal.label;
-  ctx.font = '600 30px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.font = '700 28px ui-monospace, SFMono-Regular, Menlo, monospace';
   ctx.textAlign = 'right';
   ctx.textBaseline = 'bottom';
-  const wm = printerLabel ? `${printerLabel} · ${bedW} × ${bedD} mm` : `${bedW} × ${bedD} mm`;
+  const wm = printerLabel ? `${printerLabel} · ${bedW} × ${bedD} MM` : `${bedW} × ${bedD} MM`;
   ctx.fillText(wm, cw - inset - 24, ch - inset - 18);
   ctx.restore();
 
@@ -579,7 +619,7 @@ export class PlateStage {
     this.plateRadius = 140;
     this.highlightedInstanceId = '';
 
-    this.drawColor = '#ef4444';
+    this.drawColor = '#ff5722';
     this.annotItems = [];
     this.selectedUid = '';
     this.screenBadges = [];
@@ -587,6 +627,7 @@ export class PlateStage {
     this.shiftDown = false;
     this.dpr = 1;
     this.flyAnim = null;
+    this.frameListeners = new Set();
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(40, 1, 0.2, 10000);
@@ -653,8 +694,18 @@ export class PlateStage {
       this.controls.update();
       this.renderer.render(this.scene, this.camera);
       this.redrawBadges();
+      for (const fn of this.frameListeners) fn();
     };
     requestAnimationFrame(animate);
+  }
+
+  onFrame(fn) {
+    this.frameListeners.add(fn);
+    return () => this.frameListeners.delete(fn);
+  }
+
+  hasModel() {
+    return this.hasPlate();
   }
 
   hasPlate() {
@@ -793,8 +844,8 @@ export class PlateStage {
     this.highlightedInstanceId = this.highlightedInstanceId === instanceId ? '' : instanceId;
     for (const entry of this.itemMeshes) {
       const active = entry.item.instanceId === this.highlightedInstanceId;
-      entry.mesh.material.emissive.setHex(active ? 0x38bdf8 : 0x000000);
-      entry.mesh.material.emissiveIntensity = active ? 0.32 : 0;
+      entry.mesh.material.emissive.setHex(active ? 0xff5722 : 0x000000);
+      entry.mesh.material.emissiveIntensity = active ? 0.34 : 0;
     }
     this.onItemHighlight(this.highlightedInstanceId);
   }
@@ -810,6 +861,39 @@ export class PlateStage {
     this.camera.position.copy(endPos);
     this.controls.target.copy(target);
     this.controls.update();
+  }
+
+  setCameraView(preset) {
+    const vFov = (this.camera.fov * Math.PI) / 180;
+    const aspect = Math.max(0.55, this.camera.aspect || 1);
+    const minFov = Math.min(vFov, 2 * Math.atan(Math.tan(vFov / 2) * aspect));
+    const dist = (this.plateRadius * 1.06) / Math.sin(minFov / 2);
+    const c = new THREE.Vector3(0, 10, 0);
+    let endPos;
+    if (preset === 'top') {
+      endPos = new THREE.Vector3(c.x, c.y + dist, c.z + 0.01);
+    } else if (preset === 'bottom') {
+      endPos = new THREE.Vector3(c.x, c.y - dist, c.z + 0.01);
+    } else if (preset === 'front') {
+      endPos = new THREE.Vector3(c.x, c.y, c.z + dist);
+    } else if (preset === 'back') {
+      endPos = new THREE.Vector3(c.x, c.y, c.z - dist);
+    } else if (preset === 'right') {
+      endPos = new THREE.Vector3(c.x + dist, c.y, c.z);
+    } else if (preset === 'left') {
+      endPos = new THREE.Vector3(c.x - dist, c.y, c.z);
+    } else {
+      const dir = new THREE.Vector3(0.52, 0.62, 0.59).normalize();
+      endPos = c.clone().addScaledVector(dir, dist);
+    }
+    this.flyAnim = {
+      startPos: this.camera.position.clone(),
+      endPos,
+      startTarget: this.controls.target.clone(),
+      endTarget: c,
+      startTime: performance.now(),
+      duration: 340,
+    };
   }
 
   _rebuildBedMesh() {
@@ -1097,11 +1181,7 @@ export class PlateStage {
   }
 
   _hitTestBadge(x, y) {
-    for (let i = this.screenBadges.length - 1; i >= 0; i--) {
-      const b = this.screenBadges[i];
-      if (Math.hypot(x - b.x, y - b.y) <= 13) return b.uid;
-    }
-    return '';
+    return hitTestCallout(this.screenBadges, x, y);
   }
 
   _bindEvents() {
@@ -1275,44 +1355,55 @@ export class PlateStage {
     ctx.clearRect(0, 0, this.badgeCanvas.width, this.badgeCanvas.height);
     ctx.scale(this.dpr, this.dpr);
 
-    if (!onlyUids) this.screenBadges = [];
     const w = this.container.clientWidth || 1;
     const h = this.container.clientHeight || 1;
+    const cNdc = this.controls.target.clone().project(this.camera);
+    const centerX = (cNdc.x * 0.5 + 0.5) * w;
+    const centerY = (-cNdc.y * 0.5 + 0.5) * h;
+    const entries = [];
 
     for (const it of this.annotItems) {
       if (it.plateIdx !== this.activePlateIdx) continue;
       if (onlyUids && !onlyUids.has(it.uid)) continue;
 
-      const anchor = it.anchorWorld.clone().addScaledVector(it.anchorNormal, 2.2);
+      const anchor = it.anchorWorld.clone().addScaledVector(it.anchorNormal, 0.45);
       const ndc = anchor.project(this.camera);
       if (ndc.z < -1 || ndc.z > 1) continue;
       const x = (ndc.x * 0.5 + 0.5) * w;
       const y = (-ndc.y * 0.5 + 0.5) * h;
 
-      if (!onlyUids) this.screenBadges.push({ uid: it.uid, x, y });
-      const isSel = it.uid === this.selectedUid && !onlyUids;
-      const r = isSel ? 12 : 10.5;
+      const tipNdc = it.anchorWorld.clone().addScaledVector(it.anchorNormal, 6.0).project(this.camera);
+      const tx = (tipNdc.x * 0.5 + 0.5) * w;
+      const ty = (-tipNdc.y * 0.5 + 0.5) * h;
+      const nLen = Math.hypot(tx - x, ty - y) || 1;
 
-      ctx.save();
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
-      ctx.shadowBlur = 6;
-      ctx.shadowOffsetY = 2;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fillStyle = it.color;
-      ctx.fill();
-      ctx.shadowBlur = 0;
-      ctx.shadowOffsetY = 0;
-      ctx.lineWidth = isSel ? 2.6 : 2;
-      ctx.strokeStyle = '#ffffff';
-      ctx.stroke();
+      entries.push({
+        uid: it.uid,
+        displayNum: it.displayNum || 1,
+        color: it.color,
+        comment: it.comment || '',
+        fallbackLabel: it.partItem ? it.partItem.label : (it.kind === 'stroke' ? 'Layout Ink' : 'Bed Pin'),
+        x,
+        y,
+        occluded: false,
+        centerX,
+        centerY,
+        normDx: (tx - x) / nLen,
+        normDy: (ty - y) / nLen,
+      });
+    }
 
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '700 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(String(it.displayNum || 1), x, y + 0.5);
-      ctx.restore();
+    const hitBoxes = drawTetheredCallouts(ctx, entries, {
+      width: w,
+      height: h,
+      dark: this.dark,
+      selectedUid: this.selectedUid,
+      isSnapshot: Boolean(onlyUids),
+      pulsePhase: (performance.now() % 1800) / 1800,
+    });
+
+    if (!onlyUids) {
+      this.screenBadges = hitBoxes;
     }
   }
 

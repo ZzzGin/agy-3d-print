@@ -1,67 +1,72 @@
 /*
- * Antigravity 3D Printing Project — Shared Walkthrough Stylesheet (/sdk-walkthrough.css)
+ * Antigravity 3D Printing Project — Carbon Forge Walkthrough Stylesheet (/sdk-walkthrough.css)
  *
- * Uses native Antigravity host theme & font-size tokens forwarded by WalkthroughHost.
- * The step card is the explanation surface, so its typography is intentionally larger.
+ * Matches the Carbon Forge Industrial Design System across Day ("Anodized Silver")
+ * & Night ("Forged Carbon") host themes.
  */
 :root {
   color-scheme: light;
-  --ag-bg: var(--background, #f7f7f8);
+  --ag-bg: color-mix(in srgb, var(--background, #e6e7e4) 68%, #e4e5e1);
   --ag-card: var(--card, #ffffff);
-  --ag-secondary: var(--secondary, #e6e7e9);
-  --ag-muted: var(--muted, #eff0f1);
-  --ag-fg: var(--foreground, #1d1f21);
-  --ag-fg-2: var(--secondary-foreground, #3d4348);
-  --ag-fg-muted: var(--muted-foreground, #5d676f);
-  --ag-border: var(--border, rgba(0, 0, 0, 0.08));
-  --ag-card-border: var(--card-border, rgba(0, 0, 0, 0.1));
-  --ag-primary: var(--primary, #007acc);
-  --ag-primary-fg: var(--primary-foreground, #ffffff);
-  --ag-hover: color-mix(in srgb, var(--ag-fg) 5%, transparent);
-  --ag-fill: color-mix(in srgb, var(--ag-fg) 7%, transparent);
-  --ag-track: color-mix(in srgb, var(--ag-fg) 14%, transparent);
-  --ag-kbd: color-mix(in srgb, var(--ag-fg) 8%, transparent);
-  --ag-panel: color-mix(in srgb, var(--ag-card) 88%, transparent);
-  --ag-blur: blur(16px) saturate(160%);
-  --ag-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.6);
-  --ag-shadow: 0 6px 20px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.06);
-  --ag-stage-glow: color-mix(in srgb, var(--ag-bg) 100%, #ffffff 0%);
-  --ag-stage-edge: color-mix(in srgb, var(--ag-fg) 5%, var(--ag-bg));
-  --ag-font: var(--font-family, "Google Sans Flex", "Google Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
-  --ag-mono: var(--editor-font-family, "Google Sans Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
+  --ag-secondary: var(--secondary, #dedfd9);
+  --ag-muted: var(--muted, #ebece8);
+  --ag-fg: var(--foreground, #15171a);
+  --ag-fg-2: var(--secondary-foreground, #383d45);
+  --ag-fg-muted: var(--muted-foreground, #68707d);
+  --ag-border: rgba(20, 22, 26, 0.10);
+  --ag-card-border: rgba(20, 22, 26, 0.14);
+  --ag-primary: #ff4d00;
+  --ag-primary-fg: #ffffff;
+  --ag-accent-glow: rgba(255, 77, 0, 0.25);
+  --ag-hover: color-mix(in srgb, var(--ag-fg) 6%, transparent);
+  --ag-fill: color-mix(in srgb, var(--ag-fg) 5.5%, transparent);
+  --ag-track: color-mix(in srgb, var(--ag-fg) 15%, transparent);
+  --ag-kbd: color-mix(in srgb, var(--ag-fg) 8.5%, transparent);
+  --ag-panel: color-mix(in srgb, var(--ag-card) 89%, transparent);
+  --ag-blur: blur(18px) saturate(165%);
+  --ag-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --ag-shadow: 0 8px 22px rgba(15, 23, 42, 0.09), 0 1px 3px rgba(15, 23, 42, 0.06);
+  --ag-stage-glow: color-mix(in srgb, #ffffff 42%, var(--ag-bg));
+  --ag-stage-edge: color-mix(in srgb, var(--ag-fg) 6%, var(--ag-bg));
+  --ag-font: var(--font-family, "Inter", "Google Sans Flex", "Google Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+  --ag-mono: var(--editor-font-family, "JetBrains Mono", "Google Sans Code", "SF Mono", ui-monospace, SFMono-Regular, Menlo, monospace);
   --ag-base-size: var(--font-size, var(--ui-font-size, var(--chat-font-size, var(--editor-font-size, 12.5px))));
   --fs-2xs: 0.8rem;
   --fs-xs: 0.88rem;
   --fs-sm: 0.95rem;
   --fs-md: 1.05rem;
-  --fs-step-title: 1.46rem;
-  --fs-step-desc: 1.12rem;
+  --fs-step-title: 1.44rem;
+  --fs-step-desc: 1.10rem;
   --r-sm: 4px;
   --r-md: 6px;
-  --r-lg: 10px;
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --r-lg: 9px;
+  --spring: cubic-bezier(0.22, 1.08, 0.36, 1);
+  --ease-out: cubic-bezier(0.18, 1, 0.3, 1);
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --ag-bg: var(--background, #141618);
-  --ag-card: var(--card, #1d2024);
-  --ag-secondary: var(--secondary, #282c32);
-  --ag-muted: var(--muted, #22262b);
-  --ag-fg: var(--foreground, #e6e8eb);
-  --ag-fg-2: var(--secondary-foreground, #c3c8ce);
-  --ag-fg-muted: var(--muted-foreground, #8c949e);
-  --ag-border: var(--border, rgba(255, 255, 255, 0.09));
-  --ag-card-border: var(--card-border, rgba(255, 255, 255, 0.11));
-  --ag-hover: color-mix(in srgb, var(--ag-fg) 7%, transparent);
-  --ag-fill: color-mix(in srgb, var(--ag-fg) 8%, transparent);
+  --ag-bg: color-mix(in srgb, var(--background, #0d0f12) 65%, #0d0f12);
+  --ag-card: color-mix(in srgb, var(--card, #1b1f26) 70%, #1b1f26);
+  --ag-secondary: var(--secondary, #252a33);
+  --ag-muted: var(--muted, #1f242c);
+  --ag-fg: var(--foreground, #f1f3f7);
+  --ag-fg-2: var(--secondary-foreground, #c2c8d4);
+  --ag-fg-muted: var(--muted-foreground, #7c8597);
+  --ag-border: rgba(255, 255, 255, 0.09);
+  --ag-card-border: rgba(255, 255, 255, 0.13);
+  --ag-primary: #ff5722;
+  --ag-primary-fg: #ffffff;
+  --ag-accent-glow: rgba(255, 87, 34, 0.34);
+  --ag-hover: color-mix(in srgb, var(--ag-fg) 8%, transparent);
+  --ag-fill: color-mix(in srgb, var(--ag-fg) 6%, transparent);
   --ag-track: color-mix(in srgb, var(--ag-fg) 18%, transparent);
-  --ag-kbd: color-mix(in srgb, var(--ag-fg) 10%, transparent);
-  --ag-panel: color-mix(in srgb, var(--ag-card) 84%, transparent);
-  --ag-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  --ag-shadow: 0 10px 28px rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.26);
-  --ag-stage-glow: color-mix(in srgb, var(--ag-fg) 6%, var(--ag-bg));
-  --ag-stage-edge: var(--ag-bg);
+  --ag-kbd: color-mix(in srgb, var(--ag-fg) 9.5%, transparent);
+  --ag-panel: color-mix(in srgb, var(--ag-card) 86%, transparent);
+  --ag-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --ag-shadow: 0 10px 28px rgba(0, 0, 0, 0.44), 0 2px 6px rgba(0, 0, 0, 0.3);
+  --ag-stage-glow: color-mix(in srgb, var(--ag-fg) 6.5%, var(--ag-bg));
+  --ag-stage-edge: #080a0d;
 }
 
 * {
@@ -96,7 +101,7 @@ html, body {
 .hidden { display: none !important; }
 
 button:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--ag-primary) 65%, transparent);
+  outline: 2px solid color-mix(in srgb, var(--ag-primary) 70%, transparent);
   outline-offset: 1px;
 }
 
@@ -110,13 +115,13 @@ button:focus-visible {
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* Stage with soft studio vignette (renderer is transparent) */
+/* Stage with Carbon Forge studio vignette */
 .wk-stage {
   position: relative;
   width: 100%;
   height: 100%;
   background:
-    radial-gradient(ellipse 110% 80% at 50% 38%, var(--ag-stage-glow) 0%, var(--ag-bg) 62%, var(--ag-stage-edge) 100%);
+    radial-gradient(ellipse 108% 82% at 50% 40%, var(--ag-stage-glow) 0%, var(--ag-bg) 62%, var(--ag-stage-edge) 100%);
   overflow: hidden;
 }
 
@@ -139,11 +144,12 @@ button:focus-visible {
 .wk-annotate-canvas { z-index: 12; }
 .wk-measure-canvas { z-index: 13; }
 
-/* Shared glass panel surface */
+/* Shared Carbon Forge machined glass surface */
 .wk-step-card,
 .wk-scrubber,
 .wk-parts-panel,
-.wk-hint {
+.wk-hint,
+.wk-axis-gizmo {
   background: var(--ag-panel);
   backdrop-filter: var(--ag-blur);
   -webkit-backdrop-filter: var(--ag-blur);
@@ -151,29 +157,49 @@ button:focus-visible {
   box-shadow: var(--ag-shadow), var(--ag-highlight);
 }
 
-/* Left Column: Top-Left Step Info Card + Vertical Scrubber Pill */
+/* Top-Left Step Info Card Rail */
 .wk-left-rail {
   position: absolute;
-  top: 56px;
+  top: 60px;
   left: 12px;
-  bottom: 14px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 14px;
   pointer-events: none;
   z-index: 16;
 }
 
-.wk-stage.has-annotations .wk-left-rail {
-  bottom: 176px;
+/* Independent Fixed-Anchor Rail for Vertical Scrubber (sits cleanly above bottom-left AxisGizmo) */
+.wk-scrubber-rail {
+  position: absolute;
+  top: var(--wk-scrubber-top, 290px);
+  left: 14px;
+  bottom: 116px;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+  z-index: 16;
+}
+
+/* Bottom-Left 3D Axis Gizmo (matches Objects & Print Plate tabs 1:1) */
+.wk-axis-gizmo {
+  position: absolute;
+  left: 12px;
+  bottom: 14px;
+  width: 90px;
+  height: 90px;
+  border-radius: var(--r-lg);
+  z-index: 16;
+  cursor: default;
+  color: var(--ag-fg-muted);
+  animation: wk-rise 0.3s var(--ease-out);
 }
 
 /* ------------------------------------------------------------------------ */
-/* Step Card — the explanation surface (large, readable typography)          */
+/* Step Card — fixed-height body so Prev / Next buttons never jump           */
 /* ------------------------------------------------------------------------ */
 .wk-step-card {
-  width: clamp(236px, calc(100vw - 252px), 400px);
+  width: clamp(236px, calc(100vw - 252px), 396px);
   padding: 13px 16px 12px;
   border-radius: var(--r-lg);
   display: flex;
@@ -181,7 +207,15 @@ button:focus-visible {
   gap: 7px;
   flex-shrink: 0;
   pointer-events: auto;
-  animation: wk-rise 0.35s var(--ease-out);
+  animation: wk-rise 0.32s var(--ease-out);
+}
+
+.wk-step-body {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  overflow-y: auto;
+  flex-shrink: 0;
 }
 
 .wk-step-meta {
@@ -211,15 +245,15 @@ button:focus-visible {
 }
 
 .wk-step-collapsed .wk-step-chevron { transform: rotate(-90deg); }
-.wk-step-collapsed .wk-step-desc,
-.wk-step-collapsed .wk-step-focus { display: none; }
+.wk-step-collapsed .wk-step-body { display: none; }
 
 .wk-phase {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: var(--fs-xs);
-  font-weight: 650;
+  font-family: var(--ag-mono);
+  font-size: var(--fs-2xs);
+  font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--ag-primary);
@@ -227,17 +261,17 @@ button:focus-visible {
 
 .wk-phase::before {
   content: "";
-  width: 7px;
-  height: 7px;
+  width: 6.5px;
+  height: 6.5px;
   border-radius: 50%;
   background: var(--ag-primary);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ag-primary) 20%, transparent);
+  box-shadow: 0 0 8px var(--ag-accent-glow);
 }
 
 .wk-step-num {
   font-family: var(--ag-mono);
-  font-size: var(--fs-xs);
-  font-weight: 500;
+  font-size: var(--fs-2xs);
+  font-weight: 600;
   color: var(--ag-fg-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -245,8 +279,8 @@ button:focus-visible {
 .wk-step-title {
   margin: 2px 0 0;
   font-size: var(--fs-step-title);
-  font-weight: 650;
-  letter-spacing: -0.012em;
+  font-weight: 700;
+  letter-spacing: -0.015em;
   color: var(--ag-fg);
   line-height: 1.25;
   text-wrap: balance;
@@ -254,10 +288,8 @@ button:focus-visible {
 
 .wk-step-desc {
   margin: 0;
-  max-height: 34vh;
-  overflow-y: auto;
   font-size: var(--fs-step-desc);
-  line-height: 1.58;
+  line-height: 1.56;
   color: var(--ag-fg-2);
   text-wrap: pretty;
 }
@@ -265,21 +297,23 @@ button:focus-visible {
 .wk-swap .wk-step-title,
 .wk-swap .wk-step-desc,
 .wk-swap .wk-step-focus {
-  animation: wk-text-in 0.34s var(--ease-out);
+  animation: wk-text-in 0.32s var(--ease-out);
 }
 
-/* Focus chips: parts highlighted in this step (click to pin) */
+/* Focus chips: parts highlighted in this step */
 .wk-step-focus {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 5px;
-  margin-top: 2px;
+  margin-top: auto;
+  padding-top: 2px;
 }
 
 .wk-focus-label {
+  font-family: var(--ag-mono);
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--ag-fg-muted);
@@ -292,27 +326,32 @@ button:focus-visible {
   gap: 6px;
   min-height: 24px;
   padding: 2px 9px 2px 7px;
-  border-radius: 999px;
+  border-radius: var(--r-sm);
   border: 1px solid var(--ag-card-border);
   background: var(--ag-fill);
   color: var(--ag-fg);
   font-family: var(--ag-font);
   font-size: var(--fs-xs);
-  font-weight: 500;
+  font-weight: 550;
   cursor: pointer;
-  transition: background 0.14s ease, border-color 0.14s ease, transform 0.14s var(--ease-out);
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.14s var(--spring);
 }
 
 .wk-focus-chip:hover {
   background: var(--ag-hover);
-  border-color: color-mix(in srgb, var(--ag-primary) 40%, var(--ag-card-border));
+  border-color: var(--ag-primary);
 }
 
 .wk-focus-chip:active { transform: scale(0.97); }
 
 .wk-focus-chip.active {
-  background: color-mix(in srgb, var(--ag-primary) 16%, transparent);
+  background: color-mix(in srgb, var(--ag-primary) 15%, transparent);
   border-color: var(--ag-primary);
+}
+
+.wk-focus-chip.part-hidden {
+  opacity: 0.48;
+  text-decoration: line-through;
 }
 
 /* Footer: prev / segmented progress / next */
@@ -338,12 +377,13 @@ button:focus-visible {
   color: var(--ag-fg);
   cursor: pointer;
   flex-shrink: 0;
-  transition: background 0.14s ease, border-color 0.14s ease, transform 0.14s var(--ease-out);
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.14s var(--spring);
 }
 
 .wk-step-nav:hover:not(:disabled) {
   background: color-mix(in srgb, var(--ag-primary) 14%, transparent);
-  border-color: color-mix(in srgb, var(--ag-primary) 50%, transparent);
+  border-color: var(--ag-primary);
+  color: var(--ag-primary);
 }
 
 .wk-step-nav:active:not(:disabled) { transform: scale(0.94); }
@@ -378,18 +418,18 @@ button:focus-visible {
   left: 0;
   right: 0;
   top: 50%;
-  height: 4px;
+  height: 5px;
   transform: translateY(-50%);
-  border-radius: 999px;
+  border-radius: 2px;
   background: var(--ag-track);
-  transition: background 0.2s ease, height 0.16s var(--ease-out);
+  transition: background 0.2s ease, height 0.16s var(--spring);
 }
 
-.wk-step-seg:hover::before { height: 6px; }
-.wk-step-seg.done::before { background: color-mix(in srgb, var(--ag-primary) 55%, transparent); }
+.wk-step-seg:hover::before { height: 7px; }
+.wk-step-seg.done::before { background: color-mix(in srgb, var(--ag-primary) 52%, transparent); }
 .wk-step-seg.active::before {
   background: var(--ag-primary);
-  box-shadow: 0 0 8px color-mix(in srgb, var(--ag-primary) 45%, transparent);
+  box-shadow: 0 0 8px var(--ag-accent-glow);
 }
 
 /* ------------------------------------------------------------------------ */
@@ -397,9 +437,9 @@ button:focus-visible {
 /* ------------------------------------------------------------------------ */
 .wk-scrubber {
   position: relative;
-  margin: auto 0 auto 2px;
+  margin: 0;
   width: 26px;
-  height: clamp(112px, 34vh, 240px);
+  height: clamp(96px, 32vh, 228px);
   max-height: 100%;
   flex: 0 1 auto;
   padding: 14px 0;
@@ -415,7 +455,7 @@ button:focus-visible {
 .wk-scrubber:hover,
 .wk-scrubber.dragging {
   background: var(--ag-card);
-  border-color: color-mix(in srgb, var(--ag-primary) 45%, var(--ag-card-border));
+  border-color: color-mix(in srgb, var(--ag-primary) 55%, var(--ag-card-border));
 }
 
 .wk-scrubber.dragging { cursor: grabbing; }
@@ -449,7 +489,7 @@ button:focus-visible {
   border: 1.5px solid var(--ag-track);
   background: var(--ag-card);
   cursor: pointer;
-  transition: transform 0.14s var(--ease-out), border-color 0.14s ease, background 0.14s ease;
+  transition: transform 0.14s var(--spring), border-color 0.14s ease, background 0.14s ease;
 }
 
 .wk-scrubber-dot::after {
@@ -478,30 +518,32 @@ button:focus-visible {
   border-radius: 50%;
   background: var(--ag-primary);
   border: 2px solid var(--ag-card);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ag-primary) 22%, transparent), 0 1px 4px rgba(0, 0, 0, 0.28);
+  box-shadow: 0 0 0 3px var(--ag-accent-glow), 0 1px 4px rgba(0, 0, 0, 0.3);
   pointer-events: none;
-  transition: transform 0.14s var(--ease-out), box-shadow 0.14s ease;
+  transition: transform 0.14s var(--spring), box-shadow 0.14s ease;
 }
 
 .wk-scrubber:hover .wk-scrubber-thumb,
 .wk-scrubber.dragging .wk-scrubber-thumb {
   transform: translate(-50%, -50%) scale(1.18);
-  box-shadow: 0 0 0 5px color-mix(in srgb, var(--ag-primary) 22%, transparent), 0 1px 5px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 0 0 5px var(--ag-accent-glow), 0 1px 5px rgba(0, 0, 0, 0.35);
 }
 
 .wk-scrubber-tip {
   position: absolute;
-  left: 22px;
+  left: 24px;
   top: 0%;
   transform: translateY(-50%);
   padding: 5px 10px;
   border-radius: var(--r-md);
   background: var(--ag-card);
   border: 1px solid var(--ag-card-border);
+  border-left: 2.5px solid var(--ag-primary);
   box-shadow: var(--ag-shadow);
   color: var(--ag-fg);
-  font-size: var(--fs-sm);
-  font-weight: 500;
+  font-family: var(--ag-mono);
+  font-size: var(--fs-xs);
+  font-weight: 600;
   white-space: nowrap;
   pointer-events: none;
   opacity: 0;
@@ -518,16 +560,16 @@ button:focus-visible {
 /* ------------------------------------------------------------------------ */
 .wk-parts-panel {
   position: absolute;
-  top: 56px;
+  top: 60px;
   right: 12px;
-  width: 200px;
+  width: 224px;
   max-height: calc(100% - 224px);
   border-radius: var(--r-lg);
   display: flex;
   flex-direction: column;
   overflow: hidden;
   z-index: 16;
-  animation: wk-rise 0.35s var(--ease-out);
+  animation: wk-rise 0.32s var(--ease-out);
 }
 
 .wk-parts-header {
@@ -538,13 +580,13 @@ button:focus-visible {
   padding: 6px 10px 6px 12px;
   border: none;
   border-bottom: 1px solid var(--ag-border);
-  background: transparent;
+  background: var(--ag-fill);
   color: var(--ag-fg-muted);
-  font-family: var(--ag-font);
-  font-size: var(--fs-xs);
-  font-weight: 650;
+  font-family: var(--ag-mono);
+  font-size: var(--fs-2xs);
+  font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.07em;
   cursor: pointer;
   text-align: left;
   transition: color 0.12s ease, background 0.12s ease;
@@ -568,10 +610,10 @@ button:focus-visible {
   min-width: 18px;
   min-height: 16px;
   padding: 0 5px;
-  border-radius: 999px;
+  border-radius: 4px;
   font-family: var(--ag-mono);
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0;
   background: var(--ag-kbd);
   color: var(--ag-fg-muted);
@@ -590,7 +632,7 @@ button:focus-visible {
   display: flex;
   flex-direction: column;
   padding: 5px;
-  gap: 2px;
+  gap: 2.5px;
   overflow-y: auto;
 }
 
@@ -598,21 +640,16 @@ button:focus-visible {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 2px;
   width: 100%;
-  min-height: 30px;
-  padding: 4px 9px;
+  min-height: 31px;
+  padding: 2px 4px 2px 0;
   border: 1px solid transparent;
   border-radius: var(--r-md);
   background: transparent;
   color: var(--ag-fg-2);
   font-family: var(--ag-font);
   font-size: var(--fs-sm);
-  text-align: left;
-  cursor: pointer;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
   transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
 }
 
@@ -621,8 +658,71 @@ button:focus-visible {
   color: var(--ag-fg);
 }
 
+.wk-part-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 27px;
+  padding: 2px 5px 2px 9px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.wk-part-eye {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ag-fg-muted);
+  opacity: 0.62;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: opacity 0.14s ease, color 0.14s ease, background 0.14s ease, transform 0.14s var(--spring);
+}
+
+.wk-part-item:hover .wk-part-eye {
+  opacity: 0.92;
+}
+
+.wk-part-eye:hover {
+  opacity: 1 !important;
+  color: var(--ag-fg);
+  background: var(--ag-fill);
+}
+
+.wk-part-eye:active {
+  transform: scale(0.9);
+}
+
+.wk-part-item.part-hidden .wk-part-main {
+  opacity: 0.42;
+}
+
+.wk-part-item.part-hidden .wk-part-name {
+  text-decoration: line-through;
+}
+
+.wk-part-item.part-hidden .wk-part-eye {
+  opacity: 1;
+  color: var(--ag-primary);
+  background: color-mix(in srgb, var(--ag-primary) 14%, transparent);
+}
+
 .wk-part-item.active {
-  background: color-mix(in srgb, var(--ag-primary) 13%, transparent);
+  background: color-mix(in srgb, var(--ag-primary) 12%, transparent);
   border-color: color-mix(in srgb, var(--ag-primary) 42%, transparent);
   color: var(--ag-fg);
   font-weight: 600;
@@ -637,11 +737,13 @@ button:focus-visible {
   width: 2.5px;
   border-radius: 2px;
   background: var(--ag-primary);
+  box-shadow: 0 0 6px var(--ag-accent-glow);
 }
 
 .wk-part-idx {
   font-family: var(--ag-mono);
   font-size: var(--fs-2xs);
+  font-weight: 700;
   color: var(--ag-fg-muted);
   flex-shrink: 0;
   font-variant-numeric: tabular-nums;
@@ -659,10 +761,10 @@ button:focus-visible {
 .wk-swatch {
   width: 9px;
   height: 9px;
-  border-radius: 3px;
+  border-radius: 2.5px;
   flex-shrink: 0;
   margin-left: auto;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.2);
 }
 
 .wk-focus-chip .wk-swatch { margin-left: 0; }
@@ -677,7 +779,7 @@ button:focus-visible {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 5px;
+  gap: 4.5px;
   padding: 9px 11px;
   border-radius: var(--r-lg);
   color: var(--ag-fg-muted);
@@ -695,19 +797,34 @@ button:focus-visible {
 }
 
 .wk-hint kbd {
-  font-family: var(--ag-font);
-  font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-family: var(--ag-mono);
+  font-size: 0.76rem;
+  font-weight: 700;
   color: var(--ag-fg);
   background: var(--ag-kbd);
-  padding: 1.5px 6px;
-  border-radius: var(--r-sm);
-  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--ag-fg) 14%, transparent);
+  border: 1px solid var(--ag-border);
+  padding: 1px 5.5px;
+  border-radius: 3px;
 }
 
 .wk-stage.has-annotations .wk-hint,
 .wk-stage.has-measure .wk-hint {
   display: none;
+}
+
+@media (max-width: 760px) {
+  .wk-axis-gizmo {
+    width: 76px;
+    height: 76px;
+  }
+
+  .wk-scrubber-rail {
+    bottom: 102px;
+  }
+
+  .wk-stage.has-annotations .wk-scrubber-rail {
+    bottom: 176px;
+  }
 }
 
 @media (max-width: 640px) {

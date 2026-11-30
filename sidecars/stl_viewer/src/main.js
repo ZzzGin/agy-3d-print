@@ -8,6 +8,7 @@
  *   globally numbered #1..#N, click-to-fly across tabs/parts, and batch-submitted!
  */
 import {
+  clearWalkthroughSdkCache,
   currentConversationId,
   fetchProject3mfBuffer,
   fetchProjectState,
@@ -71,7 +72,7 @@ const state = {
   preferredInfill: 20,
   preferredAutoCam: true,
   wkNeedsInitialAutoCamSync: true,
-  drawColor: '#ef4444',
+  drawColor: '#ff5722',
   files: [],
   etag: '',
   currentPath: requestedFile,
@@ -213,6 +214,7 @@ const plateStage = new PlateStage($('plate-viewport'), $('plate-annotate-canvas'
     });
   },
 });
+new AxisGizmo($('plate-axis-gizmo'), plateStage);
 
 // Sync :root[data-theme="dark"|"light"] with Antigravity host CSS variables
 function syncHostTheme() {
@@ -560,12 +562,13 @@ function applyPreferencesToUi(prefs, { overwriteSetupInputs = true } = {}) {
       });
     }
     if (typeof v.drawColor === 'string' && /^#[0-9a-f]{6}$/i.test(v.drawColor)) {
-      state.drawColor = v.drawColor;
-      annotator.setColor(v.drawColor);
-      plateStage.setColor(v.drawColor);
-      walkthrough.sendAnnotCommand({ action: 'setColor', color: v.drawColor });
+      const migratedColor = v.drawColor.toLowerCase() === '#ef4444' ? '#ff5722' : v.drawColor;
+      state.drawColor = migratedColor;
+      annotator.setColor(migratedColor);
+      plateStage.setColor(migratedColor);
+      walkthrough.sendAnnotCommand({ action: 'setColor', color: migratedColor });
       document.querySelectorAll('[data-draw-color]').forEach((b) => {
-        b.classList.toggle('active', b.dataset.drawColor.toLowerCase() === v.drawColor.toLowerCase());
+        b.classList.toggle('active', b.dataset.drawColor.toLowerCase() === migratedColor.toLowerCase());
       });
     }
     if (typeof v.partsCollapsed === 'boolean') {
@@ -662,6 +665,7 @@ function renderPlateViewUi() {
   $('btn-plate-setup-cancel').classList.toggle('hidden', !hasManifest);
   $('plate-summary-card').classList.toggle('hidden', showSetup);
   $('plate-items-panel').classList.toggle('hidden', showSetup);
+  $('plate-axis-gizmo').classList.toggle('hidden', showSetup || !plateStage.hasPlate());
 
   const genBtn = $('btn-generate-3mf');
   genBtn.disabled = state.plateGenerating;
@@ -957,13 +961,14 @@ function updateHudForTab() {
   const hasAnyContent = state.files.length > 0 || state.hasWalkthrough || state.has3mf || Boolean(state.plateManifest) || state.localMode;
   $('empty-state').classList.toggle('hidden', hasAnyContent);
   $('model-pill').classList.toggle('hidden', !hasAnyContent);
-  $('hud-actions').classList.toggle('hidden', !hasAnyContent);
+  $('btn-measure').classList.toggle('hidden', !hasAnyContent);
+  $('config-menu-anchor').classList.toggle('hidden', !hasAnyContent);
 
   const showTabs = Boolean(state.projectDir || state.hasWalkthrough || state.has3mf || state.plateManifest);
   $('mode-tabs').classList.toggle('hidden', !showTabs);
   $('objects-count').textContent = String(state.files.length);
 
-  const plateCount = state.plateManifest?.plates?.length || 0;
+  const plateCount = state.plateManifest?.plates?.length || (state.has3mf ? 1 : 0);
   $('plate-tab-badge').classList.toggle('hidden', plateCount === 0);
   if (plateCount > 0) $('plate-tab-badge').textContent = String(plateCount);
 
@@ -984,8 +989,9 @@ function updateHudForTab() {
   $('tab-walkthrough').setAttribute('aria-selected', String(isWalk));
   $('tab-plate').classList.toggle('active', isPlate);
   $('tab-plate').setAttribute('aria-selected', String(isPlate));
+  syncModeTabsGlider();
 
-  $('btn-measure').classList.toggle('hidden', isPlate);
+  $('btn-measure').classList.toggle('hud-btn-invisible', isPlate);
   $('config-objects-section').classList.toggle('hidden', !isObj);
   $('config-walkthrough-section').classList.toggle('hidden', !isWalk);
   $('config-plate-section').classList.toggle('hidden', !isPlate);
@@ -1024,6 +1030,22 @@ function updateHudForTab() {
   $('axis-gizmo').classList.toggle('hidden', !isObj || !viewer.hasModel());
   syncDockVisibility();
   updateMeasureUi();
+}
+
+function syncModeTabsGlider() {
+  const nav = $('mode-tabs');
+  const glider = $('tab-glider');
+  if (!nav || !glider || nav.classList.contains('hidden')) return;
+  const activeBtn = nav.querySelector('.mode-tab.active');
+  if (!activeBtn || activeBtn.offsetWidth === 0) return;
+  nav.classList.add('glider-ready');
+  glider.style.opacity = '1';
+  glider.style.width = `${activeBtn.offsetWidth}px`;
+  glider.style.transform = `translateX(${activeBtn.offsetLeft - 3}px)`;
+}
+
+if ($('mode-tabs')) {
+  new ResizeObserver(() => syncModeTabsGlider()).observe($('mode-tabs'));
 }
 
 function setActiveTab(tabName, { userInitiated = false } = {}) {
@@ -1205,7 +1227,7 @@ function syncUnifiedAnnotations({ focusUid = '' } = {}) {
     badge.className = 'comment-badge';
     badge.style.background = item.color;
     badge.title = `Jump to #${num} (${tagLabel})`;
-    badge.textContent = String(num);
+    badge.textContent = String(num).padStart(2, '0');
     badge.addEventListener('click', async () => {
       await focusUnifiedEntry(entry);
       input.focus();
@@ -1771,6 +1793,89 @@ $('btn-download-3mf').addEventListener('click', () => {
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 });
 
+let isRefreshing = false;
+
+async function refreshViewer({ hard = false } = {}) {
+  if (hard) {
+    window.location.reload();
+    return;
+  }
+  if (isRefreshing) return;
+  isRefreshing = true;
+  setConfigMenuOpen(false);
+
+  const btn = $('btn-refresh');
+  btn.classList.remove('refreshing');
+  void btn.offsetWidth;
+  btn.classList.add('refreshing');
+
+  try {
+    // Refresh host stylesheet in-place without losing state
+    const styleLink = document.querySelector('link[href^="/styles.css"]');
+    if (styleLink) {
+      const nextLink = styleLink.cloneNode();
+      nextLink.href = `/styles.css?t=${Date.now()}`;
+      nextLink.addEventListener('load', () => styleLink.remove(), { once: true });
+      styleLink.after(nextLink);
+    }
+
+    stlBufferCache.clear();
+    clearWalkthroughSdkCache();
+    state.etag = '';
+    state.loaded3mfSig = '';
+    state.localMode = false;
+
+    const conv = currentConversationId();
+    const data = await fetchProjectState({
+      conversationId: conv,
+      project: requestedProject,
+      file: requestedFile,
+      etag: '',
+    });
+
+    state.etag = data.etag || '';
+    state.projectDir = data.projectDir || '';
+    state.projectName = data.projectName || '';
+    state.hasWalkthrough = Boolean(data.hasWalkthrough);
+    state.walkthroughMtime = data.walkthroughMtime || 0;
+    state.has3mf = Boolean(data.has3mf);
+    state.plate3mfMtime = data.plate3mfMtime || 0;
+    state.files = data.files || [];
+
+    if (state.files.length > 0) {
+      const cur = (state.currentPath && state.files.find((f) => f.path === state.currentPath)) || state.files[0];
+      if (cur) {
+        await loadFromServer(cur, Boolean(viewer.hasModel() && cur.path === state.currentPath));
+      }
+    }
+
+    if (state.hasWalkthrough && state.projectDir) {
+      const sig = `${state.walkthroughMtime}:${state.files.map((f) => f.mtimeMs).join(',')}:${Date.now()}`;
+      await walkthrough.load(state.projectDir, sig, { force: true });
+    } else if (!state.hasWalkthrough) {
+      walkthrough.clear();
+    }
+
+    if (state.has3mf && state.projectDir) {
+      await load3mfFromServer(state.projectDir, `${state.plate3mfMtime}:${Date.now()}`, {
+        preserveCamera: Boolean(state.plateManifest),
+      });
+    } else if (!state.has3mf) {
+      state.plateManifest = null;
+      state.plateBuffer = null;
+    }
+
+    updateHudForTab();
+    showToast('Refreshed project files');
+  } catch (err) {
+    showToast(`Refresh failed: ${err.message}`);
+  } finally {
+    setTimeout(() => btn.classList.remove('refreshing'), 560);
+    isRefreshing = false;
+  }
+}
+
+$('btn-refresh').addEventListener('click', (e) => refreshViewer({ hard: e.shiftKey }));
 $('btn-measure').addEventListener('click', () => setMeasureEnabled(!state.measureEnabled));
 $('btn-measure-close').addEventListener('click', () => setMeasureEnabled(false));
 $('btn-measure-clear').addEventListener('click', () => clearActiveMeasurements());

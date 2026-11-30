@@ -1,10 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
+  <rect x="10" y="10" width="108" height="108" rx="24" fill="#14171D" stroke="#FF5722" stroke-opacity="0.35" stroke-width="2"/>
   <g stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
-    <polygon points="64,18 106,42 106,86 64,110 22,86 22,42" fill="#3B82F6" fill-opacity="0.16" stroke="#3B82F6"/>
-    <polyline points="22,42 64,66 106,42" stroke="#3B82F6"/>
-    <line x1="64" y1="66" x2="64" y2="110" stroke="#3B82F6"/>
-    <line x1="64" y1="18" x2="64" y2="66" stroke="#3B82F6" stroke-dasharray="5 6" stroke-opacity="0.55"/>
-    <line x1="22" y1="86" x2="64" y2="66" stroke="#3B82F6" stroke-dasharray="5 6" stroke-opacity="0.55"/>
-    <line x1="106" y1="86" x2="64" y2="66" stroke="#3B82F6" stroke-dasharray="5 6" stroke-opacity="0.55"/>
+    <polygon points="64,22 102,44 102,84 64,106 26,84 26,44" fill="#FF5722" fill-opacity="0.16" stroke="#FF5722"/>
+    <polyline points="26,44 64,66 102,44" stroke="#FF5722"/>
+    <line x1="64" y1="66" x2="64" y2="106" stroke="#FF5722"/>
+    <line x1="64" y1="22" x2="64" y2="66" stroke="#10B981" stroke-dasharray="5 6" stroke-opacity="0.65"/>
+    <line x1="26" y1="84" x2="64" y2="66" stroke="#10B981" stroke-dasharray="5 6" stroke-opacity="0.65"/>
+    <line x1="102" y1="84" x2="64" y2="66" stroke="#10B981" stroke-dasharray="5 6" stroke-opacity="0.65"/>
   </g>
 </svg>

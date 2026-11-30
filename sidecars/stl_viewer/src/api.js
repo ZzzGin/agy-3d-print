@@ -65,12 +65,21 @@ export async function openProject3mfInSlicer(projectDir) {
 }
 
 let cachedSdkAssets = null;
+let sdkCacheBust = '';
+
+export function clearWalkthroughSdkCache() {
+  cachedSdkAssets = null;
+  sdkCacheBust = `?t=${Date.now()}`;
+}
+
 export async function fetchWalkthroughSdkAssets() {
   if (cachedSdkAssets) return cachedSdkAssets;
+  const q = sdkCacheBust;
+  const opts = q ? { cache: 'no-store' } : {};
   const [threeJs, walkJs, walkCss] = await Promise.all([
-    sidecarFetch('/sdk-three.js').then((r) => { if (!r.ok) throw new Error('sdk-three.js failed'); return r.text(); }),
-    sidecarFetch('/sdk-walkthrough.js').then((r) => { if (!r.ok) throw new Error('sdk-walkthrough.js failed'); return r.text(); }),
-    sidecarFetch('/sdk-walkthrough.css').then((r) => { if (!r.ok) throw new Error('sdk-walkthrough.css failed'); return r.text(); }),
+    sidecarFetch(`/sdk-three.js${q}`, opts).then((r) => { if (!r.ok) throw new Error('sdk-three.js failed'); return r.text(); }),
+    sidecarFetch(`/sdk-walkthrough.js${q}`, opts).then((r) => { if (!r.ok) throw new Error('sdk-walkthrough.js failed'); return r.text(); }),
+    sidecarFetch(`/sdk-walkthrough.css${q}`, opts).then((r) => { if (!r.ok) throw new Error('sdk-walkthrough.css failed'); return r.text(); }),
   ]);
   cachedSdkAssets = { threeJs, walkJs, walkCss };
   return cachedSdkAssets;

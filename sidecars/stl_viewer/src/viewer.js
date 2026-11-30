@@ -22,17 +22,17 @@ export function isDarkTheme() {
 function makeMaterial(mode) {
   if (mode === 'wireframe') {
     return new THREE.MeshStandardMaterial({
-      color: 0x38bdf8,
+      color: 0xff5722,
       wireframe: true,
-      roughness: 0.45,
-      metalness: 0.1,
+      roughness: 0.42,
+      metalness: 0.12,
     });
   }
   if (mode === 'xray') {
     return new THREE.MeshPhysicalMaterial({
-      color: 0x60a5fa,
+      color: 0x38bdf8,
       transparent: true,
-      opacity: 0.3,
+      opacity: 0.28,
       depthWrite: false,
       roughness: 0.2,
       metalness: 0.0,
@@ -40,11 +40,11 @@ function makeMaterial(mode) {
     });
   }
   return new THREE.MeshPhysicalMaterial({
-    color: 0x4b8af5,
-    roughness: 0.42,
-    metalness: 0.0,
-    clearcoat: 0.3,
-    clearcoatRoughness: 0.32,
+    color: 0x5c6d84,
+    roughness: 0.38,
+    metalness: 0.08,
+    clearcoat: 0.32,
+    clearcoatRoughness: 0.30,
     flatShading: false,
     // Push faces back slightly so feature edge lines never z-fight
     polygonOffset: true,
@@ -53,21 +53,25 @@ function makeMaterial(mode) {
   });
 }
 
-function makeAnnotationMaterial(colorHex) {
-  const c = new THREE.Color(colorHex);
-  return new THREE.MeshStandardMaterial({
-    color: c,
-    emissive: c,
-    emissiveIntensity: 0.55,
-    roughness: 0.28,
-    metalness: 0.05,
-    side: THREE.DoubleSide,
-  });
+function makeCarbonTilePattern(ctx, dark) {
+  const tile = document.createElement('canvas');
+  tile.width = 16;
+  tile.height = 16;
+  const tctx = tile.getContext('2d');
+  tctx.fillStyle = dark ? '#1b1f27' : '#e2e4e1';
+  tctx.fillRect(0, 0, 16, 16);
+  tctx.fillStyle = dark ? '#222732' : '#d8dbd7';
+  tctx.fillRect(0, 0, 8, 8);
+  tctx.fillRect(8, 8, 8, 8);
+  tctx.fillStyle = dark ? 'rgba(255,255,255,0.025)' : 'rgba(0,0,0,0.025)';
+  tctx.fillRect(0, 4, 8, 4);
+  tctx.fillRect(8, 12, 8, 4);
+  return ctx.createPattern(tile, 'repeat');
 }
 
 /**
- * Generates a crisp high-DPI theme-aware build plate texture with 10mm minor grid,
- * 50mm major grid, rounded plate corners, perimeter trim, and size label.
+ * Generates a crisp high-DPI Carbon Forge woven PEI build plate texture with
+ * 10mm minor grid, 50mm major grid, calibration tab, Signal Orange perimeter trim, and watermark.
  */
 function createBuildPlateTexture(sizeMm, maxAnisotropy = 4, dark = true) {
   const res = 2048;
@@ -78,20 +82,29 @@ function createBuildPlateTexture(sizeMm, maxAnisotropy = 4, dark = true) {
 
   const pal = dark
     ? {
-        g0: '#5a6472', g1: '#4b5462', g2: '#3e4653',
-        minor: 'rgba(255, 255, 255, 0.09)', major: 'rgba(255, 255, 255, 0.2)',
-        axis: 'rgba(255, 255, 255, 0.3)', border: 'rgba(255, 255, 255, 0.3)',
-        label: 'rgba(255, 255, 255, 0.55)',
+        vignette: 'rgba(8, 10, 14, 0.42)',
+        minor: 'rgba(255, 255, 255, 0.075)',
+        major: 'rgba(255, 255, 255, 0.19)',
+        axis: 'rgba(255, 255, 255, 0.28)',
+        border: 'rgba(255, 87, 34, 0.62)',
+        innerBorder: 'rgba(255, 255, 255, 0.14)',
+        label: 'rgba(255, 255, 255, 0.56)',
+        accent: '#ff5722',
       }
     : {
-        g0: '#f1f3f6', g1: '#e6e9ee', g2: '#d9dde4',
-        minor: 'rgba(15, 23, 42, 0.07)', major: 'rgba(15, 23, 42, 0.15)',
-        axis: 'rgba(15, 23, 42, 0.24)', border: 'rgba(15, 23, 42, 0.2)',
-        label: 'rgba(15, 23, 42, 0.42)',
+        vignette: 'rgba(15, 23, 42, 0.10)',
+        minor: 'rgba(15, 23, 42, 0.065)',
+        major: 'rgba(15, 23, 42, 0.16)',
+        axis: 'rgba(15, 23, 42, 0.24)',
+        border: 'rgba(255, 77, 0, 0.55)',
+        innerBorder: 'rgba(15, 23, 42, 0.15)',
+        label: 'rgba(15, 23, 42, 0.50)',
+        accent: '#ff4d00',
       };
 
   const pxPerMm = res / sizeMm;
-  const cornerRadiusPx = Math.max(24, Math.round(8 * pxPerMm));
+  const cornerRadiusPx = Math.max(22, Math.round(7 * pxPerMm));
+  const margin = 18;
 
   const roundRectPath = (x, y, w, h, r) => {
     ctx.beginPath();
@@ -106,13 +119,23 @@ function createBuildPlateTexture(sizeMm, maxAnisotropy = 4, dark = true) {
   ctx.clearRect(0, 0, res, res);
 
   ctx.save();
-  roundRectPath(4, 4, res - 8, res - 8, cornerRadiusPx);
+  // Main PEI bed body + front calibration tab
+  ctx.beginPath();
+  ctx.moveTo(margin + cornerRadiusPx, margin);
+  ctx.arcTo(res - margin, margin, res - margin, res - margin, cornerRadiusPx);
+  ctx.arcTo(res - margin, res - margin, margin, res - margin, cornerRadiusPx);
+  ctx.arcTo(margin, res - margin, margin, margin, cornerRadiusPx);
+  ctx.arcTo(margin, margin, res - margin, margin, cornerRadiusPx);
+  ctx.closePath();
+  ctx.roundRect(res * 0.39, res - margin - 6, res * 0.22, margin + 4, 8);
   ctx.clip();
 
-  const grad = ctx.createRadialGradient(res * 0.5, res * 0.46, res * 0.04, res * 0.5, res * 0.5, res * 0.78);
-  grad.addColorStop(0, pal.g0);
-  grad.addColorStop(0.6, pal.g1);
-  grad.addColorStop(1, pal.g2);
+  ctx.fillStyle = makeCarbonTilePattern(ctx, dark);
+  ctx.fillRect(0, 0, res, res);
+
+  const grad = ctx.createRadialGradient(res * 0.5, res * 0.46, res * 0.08, res * 0.5, res * 0.5, res * 0.76);
+  grad.addColorStop(0, 'rgba(255,255,255,0.03)');
+  grad.addColorStop(1, pal.vignette);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, res, res);
 
@@ -122,7 +145,7 @@ function createBuildPlateTexture(sizeMm, maxAnisotropy = 4, dark = true) {
 
   // 10mm minor lines
   ctx.strokeStyle = pal.minor;
-  ctx.lineWidth = 1.5;
+  ctx.lineWidth = 1.4;
   ctx.beginPath();
   for (let m = startMm; m <= endMm; m += 10) {
     if (m % 50 === 0) continue;
@@ -151,7 +174,7 @@ function createBuildPlateTexture(sizeMm, maxAnisotropy = 4, dark = true) {
   // Center axes lines (0, 0)
   const centerPx = res / 2;
   ctx.strokeStyle = pal.axis;
-  ctx.lineWidth = 2.8;
+  ctx.lineWidth = 2.6;
   ctx.beginPath();
   ctx.moveTo(centerPx, 0);
   ctx.lineTo(centerPx, res);
@@ -159,27 +182,32 @@ function createBuildPlateTexture(sizeMm, maxAnisotropy = 4, dark = true) {
   ctx.lineTo(res, centerPx);
   ctx.stroke();
 
-  // Printable area inset border
-  const inset = 14;
-  roundRectPath(inset, inset, res - inset * 2, res - inset * 2, Math.max(12, cornerRadiusPx - 10));
-  ctx.strokeStyle = pal.border;
-  ctx.lineWidth = 3.5;
+  // Printable area inset border + Signal Orange outer perimeter trim
+  const inset = margin + 12;
+  roundRectPath(inset, inset, res - inset * 2, res - inset * 2, Math.max(12, cornerRadiusPx - 8));
+  ctx.strokeStyle = pal.innerBorder;
+  ctx.lineWidth = 2.5;
   ctx.stroke();
 
-  // Front-left X/Y orientation indicator
+  roundRectPath(margin + 2, margin + 2, res - (margin + 2) * 2, res - (margin + 2) * 2, Math.max(14, cornerRadiusPx - 2));
+  ctx.strokeStyle = pal.border;
+  ctx.lineWidth = 4;
+  ctx.stroke();
+
+  // Front-left X/Y orientation indicator (Signal Orange +X, Laser Emerald +Y)
   const ox = inset + 26;
   const oy = res - inset - 26;
   const axisPx = Math.round(Math.min(140, res * 0.08));
 
   ctx.lineCap = 'round';
-  ctx.lineWidth = 6;
-  ctx.strokeStyle = '#ef4444';
+  ctx.lineWidth = 6.5;
+  ctx.strokeStyle = pal.accent;
   ctx.beginPath();
   ctx.moveTo(ox, oy);
   ctx.lineTo(ox + axisPx, oy);
   ctx.stroke();
 
-  ctx.strokeStyle = '#22c55e';
+  ctx.strokeStyle = '#10b981';
   ctx.beginPath();
   ctx.moveTo(ox, oy);
   ctx.lineTo(ox, oy - axisPx);
@@ -187,10 +215,10 @@ function createBuildPlateTexture(sizeMm, maxAnisotropy = 4, dark = true) {
 
   // Plate size watermark
   ctx.fillStyle = pal.label;
-  ctx.font = '600 34px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.font = '700 32px ui-monospace, SFMono-Regular, Menlo, monospace';
   ctx.textAlign = 'right';
   ctx.textBaseline = 'bottom';
-  ctx.fillText(`${sizeMm} × ${sizeMm} mm`, res - inset - 28, res - inset - 20);
+  ctx.fillText(`${sizeMm} × ${sizeMm} MM`, res - inset - 26, res - inset - 18);
 
   ctx.restore();
 
@@ -199,6 +227,18 @@ function createBuildPlateTexture(sizeMm, maxAnisotropy = 4, dark = true) {
   texture.anisotropy = maxAnisotropy;
   texture.needsUpdate = true;
   return texture;
+}
+
+function makeAnnotationMaterial(colorHex) {
+  const c = new THREE.Color(colorHex);
+  return new THREE.MeshStandardMaterial({
+    color: c,
+    emissive: c,
+    emissiveIntensity: 0.55,
+    roughness: 0.28,
+    metalness: 0.05,
+    side: THREE.DoubleSide,
+  });
 }
 
 export class StlViewer {
@@ -494,20 +534,33 @@ export class StlViewer {
   projectWorldAnchor(worldPoint, worldNormal) {
     const w = this.container.clientWidth || 1;
     const h = this.container.clientHeight || 1;
-    const lift = Math.min(2.2, Math.max(0.4, this.modelRadius * 0.03));
-    const anchor = worldPoint.clone().addScaledVector(worldNormal, lift);
+    const pinLift = Math.min(0.6, Math.max(0.14, this.modelRadius * 0.009));
+    const rayLift = Math.min(2.2, Math.max(0.4, this.modelRadius * 0.03));
+    const surfacePt = worldPoint.clone().addScaledVector(worldNormal, pinLift);
+    const rayTarget = worldPoint.clone().addScaledVector(worldNormal, rayLift);
 
-    const ndc = anchor.clone().project(this.camera);
+    const ndc = surfacePt.clone().project(this.camera);
     if (ndc.z > 1 || ndc.z < -1) {
-      return { visible: false, x: 0, y: 0, occluded: true };
+      return { visible: false, x: 0, y: 0, occluded: true, centerX: w * 0.5, centerY: h * 0.5, normDx: 0, normDy: -1 };
     }
 
     const x = (ndc.x * 0.5 + 0.5) * w;
     const y = (-ndc.y * 0.5 + 0.5) * h;
 
+    const tipNdc = worldPoint.clone().addScaledVector(worldNormal, Math.max(2.0, this.modelRadius * 0.08)).project(this.camera);
+    const tx = (tipNdc.x * 0.5 + 0.5) * w;
+    const ty = (-tipNdc.y * 0.5 + 0.5) * h;
+    const nLen = Math.hypot(tx - x, ty - y) || 1;
+    const normDx = (tx - x) / nLen;
+    const normDy = (ty - y) / nLen;
+
+    const cNdc = this.modelCenter.clone().project(this.camera);
+    const centerX = (cNdc.x * 0.5 + 0.5) * w;
+    const centerY = (-cNdc.y * 0.5 + 0.5) * h;
+
     let occluded = false;
     if (this.currentMesh) {
-      const toAnchor = anchor.clone().sub(this.camera.position);
+      const toAnchor = rayTarget.clone().sub(this.camera.position);
       const dist = toAnchor.length();
       if (dist > 1e-3) {
         this.raycaster.set(this.camera.position, toAnchor.divideScalar(dist));
@@ -521,7 +574,7 @@ export class StlViewer {
       }
     }
 
-    return { visible: true, x, y, occluded };
+    return { visible: true, x, y, occluded, centerX, centerY, normDx, normDy };
   }
 
   getCameraBookmark() {
@@ -831,11 +884,11 @@ export class StlViewer {
     if (!this.edgeLines) return;
     const mat = this.edgeLines.material;
     if (this.shadeMode === 'xray') {
-      mat.color.setHex(this.dark ? 0xbfdbfe : 0x1d4ed8);
-      mat.opacity = 0.85;
+      mat.color.setHex(this.dark ? 0x7dd3fc : 0x0284c7);
+      mat.opacity = 0.82;
     } else {
-      mat.color.setHex(this.dark ? 0x0b1324 : 0x1e3a8a);
-      mat.opacity = this.dark ? 0.6 : 0.45;
+      mat.color.setHex(this.dark ? 0xe2e8f0 : 0x0f172a);
+      mat.opacity = this.dark ? 0.26 : 0.42;
     }
     this.edgeLines.visible = this.showEdges && this.shadeMode !== 'wireframe';
   }

@@ -512,13 +512,16 @@
     prevBtn.addEventListener('click', () => jumpToStep(Math.round(state.targetT) - 1));
     nextBtn.addEventListener('click', () => jumpToStep(Math.round(state.targetT) + 1));
 
-    stepCard.append(stepMeta, stepTitleEl, stepDescEl, focusRow, stepFooter);
+    const stepBody = el('div', 'wk-step-body');
+    stepBody.append(stepTitleEl, stepDescEl, focusRow);
+    stepCard.append(stepMeta, stepBody, stepFooter);
 
     stepMeta.addEventListener('click', () => {
       const collapsed = stepCard.classList.toggle('wk-step-collapsed');
       stepMeta.setAttribute('aria-expanded', String(!collapsed));
     });
 
+    const scrubberRail = el('div', 'wk-scrubber-rail');
     const scrubber = el('aside', 'wk-scrubber');
     scrubber.setAttribute('aria-label', 'Step timeline');
     const track = el('div', 'wk-scrubber-track');
@@ -527,9 +530,10 @@
     const tipEl = el('div', 'wk-scrubber-tip', '');
     track.append(trackFill, trackThumb, tipEl);
     scrubber.appendChild(track);
-    if (steps.length <= 1) scrubber.classList.add('hidden');
+    if (steps.length <= 1) scrubberRail.classList.add('hidden');
+    scrubberRail.appendChild(scrubber);
 
-    leftRail.append(stepCard, scrubber);
+    leftRail.append(stepCard);
 
     // 2. Unified right vertical scrollable parts list (matches Objects tab)
     const partsPanel = el('aside', 'wk-parts-panel');
@@ -568,8 +572,8 @@
       ['Drag', 'Rotate view'],
       ['Ctrl / Cmd + Drag', 'Pan view'],
       ['Ctrl / Cmd + Scroll', 'Zoom in / out'],
-      ['Double-click', 'Pin on surface'],
-      ['Shift + Drag', 'Draw 3D ink'],
+      ['Double-click', 'Pin + callout'],
+      ['Shift + Drag', '3D ink + callout'],
       ['M / Alt + Click', 'Measure size'],
     ];
     for (const [k, label] of hints) {
@@ -578,7 +582,11 @@
       hint.appendChild(row);
     }
 
-    stage.append(canvas, badgeCanvas, measureCanvas, leftRail, partsPanel, hint);
+    const gizmoCanvas = el('canvas', 'wk-axis-gizmo');
+    gizmoCanvas.title = 'Click an axis to snap the view';
+    const gizmoCtx = gizmoCanvas.getContext('2d');
+
+    stage.append(canvas, badgeCanvas, measureCanvas, leftRail, scrubberRail, gizmoCanvas, partsPanel, hint);
     document.body.appendChild(stage);
 
     // Three.js scene setup (preserveDrawingBuffer for crisp multi-angle snapshot capture)
@@ -617,11 +625,45 @@
     // Load printable STL parts + populate vertical parts list
     const meshesById = {};
     const partBtnsById = {};
+    const partEyeBtnsById = {};
     const partInfoById = {};
     const partEdges = [];
     const meshMeta = new Map();
+    const userHiddenParts = new Set();
     let pinnedHighlightId = '';
     let maxPartRadius = 0;
+
+    const EYE_OPEN_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
+    const EYE_OFF_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 18.5C5.6 18.5 2 12 2 12a18.45 18.45 0 0 1 5.06-5.44"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c6.4 0 10 8 10 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="3" y1="3" x2="21" y2="21"/></svg>';
+
+    function syncPartVisibilityUi(id) {
+      const hidden = userHiddenParts.has(id);
+      const row = partBtnsById[id];
+      const eyeBtn = partEyeBtnsById[id];
+      const label = partInfoById[id]?.label || id;
+      if (row) row.classList.toggle('part-hidden', hidden);
+      if (eyeBtn) {
+        eyeBtn.innerHTML = hidden ? EYE_OFF_SVG : EYE_OPEN_SVG;
+        eyeBtn.setAttribute('aria-pressed', String(hidden));
+        eyeBtn.title = hidden ? `Show ${label}` : `Hide ${label}`;
+        eyeBtn.setAttribute('aria-label', eyeBtn.title);
+      }
+      focusRow.querySelectorAll(`[data-part-id="${CSS.escape(id)}"]`).forEach((c) => {
+        c.classList.toggle('part-hidden', hidden);
+      });
+    }
+
+    function togglePartVisibility(id) {
+      if (userHiddenParts.has(id)) {
+        userHiddenParts.delete(id);
+      } else {
+        userHiddenParts.add(id);
+        if (pinnedHighlightId === id) {
+          togglePinnedHighlight('');
+        }
+      }
+      syncPartVisibilityUi(id);
+    }
 
     for (let pIdx = 0; pIdx < parts.length; pIdx++) {
       const part = parts[pIdx];
@@ -677,22 +719,40 @@
         partFile: part.file || '',
       });
 
-      const btn = el('button', 'wk-part-item');
-      btn.type = 'button';
-      btn.title = cleanName;
+      const row = el('div', 'wk-part-item');
+      const mainBtn = el('button', 'wk-part-main');
+      mainBtn.type = 'button';
+      mainBtn.title = cleanName;
       const idxSpan = el('span', 'wk-part-idx', String(pIdx + 1).padStart(2, '0'));
       const nameSpan = el('span', 'wk-part-name', cleanName);
       const sw = el('span', 'wk-swatch');
       sw.style.background = part.color || '#3b82f6';
-      btn.append(idxSpan, nameSpan, sw);
-      btn.addEventListener('click', () => togglePinnedHighlight(part.id));
-      partsList.appendChild(btn);
-      partBtnsById[part.id] = btn;
+      mainBtn.append(idxSpan, nameSpan, sw);
+      mainBtn.addEventListener('click', () => {
+        if (userHiddenParts.has(part.id)) {
+          userHiddenParts.delete(part.id);
+          syncPartVisibilityUi(part.id);
+        }
+        togglePinnedHighlight(part.id);
+      });
+
+      const eyeBtn = el('button', 'wk-part-eye');
+      eyeBtn.type = 'button';
+      eyeBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        togglePartVisibility(part.id);
+      });
+
+      row.append(mainBtn, eyeBtn);
+      partsList.appendChild(row);
+      partBtnsById[part.id] = row;
+      partEyeBtnsById[part.id] = eyeBtn;
+      syncPartVisibilityUi(part.id);
     }
 
     function togglePinnedHighlight(id) {
-      pinnedHighlightId = pinnedHighlightId === id ? '' : id;
-      Object.entries(partBtnsById).forEach(([pid, b]) => b.classList.toggle('active', pid === pinnedHighlightId));
+      pinnedHighlightId = (id && pinnedHighlightId !== id) ? id : '';
+      Object.entries(partBtnsById).forEach(([pid, r]) => r.classList.toggle('active', pid === pinnedHighlightId));
       focusRow.querySelectorAll('[data-part-id]').forEach((c) => {
         c.classList.toggle('active', c.dataset.partId === pinnedHighlightId);
       });
@@ -714,7 +774,14 @@
         sw.style.background = info.color;
         chip.append(sw, el('span', '', info.label));
         chip.classList.toggle('active', id === pinnedHighlightId);
-        chip.addEventListener('click', () => togglePinnedHighlight(id));
+        chip.classList.toggle('part-hidden', userHiddenParts.has(id));
+        chip.addEventListener('click', () => {
+          if (userHiddenParts.has(id)) {
+            userHiddenParts.delete(id);
+            syncPartVisibilityUi(id);
+          }
+          togglePinnedHighlight(id);
+        });
         focusRow.appendChild(chip);
       }
     }
@@ -1130,7 +1197,7 @@
     // 3D Spatial Annotations (kinematically attached to hit meshes, uid-synced)
     // -------------------------------------------------------------------------
     let nextWkUid = 1;
-    let drawColor = '#ef4444';
+    let drawColor = '#ff5722';
     let selectedAnnotUid = '';
     let badgeDpr = 1;
     let shiftDown = false;
@@ -1287,6 +1354,20 @@
       }
     }
 
+    function evaluateSceneTimeline(tVal, xrayVal, hiddenOverride = userHiddenParts) {
+      for (const [id, mesh] of Object.entries(meshesById)) {
+        if (mesh && meshMeta.get(mesh)?.isPart) mesh.visible = true;
+      }
+      if (typeof spec?.evaluateTimeline === 'function') {
+        spec.evaluateTimeline(tVal, meshesById, { xray: xrayVal }, utils);
+      }
+      if (hiddenOverride) {
+        for (const id of hiddenOverride) {
+          if (meshesById[id]) meshesById[id].visible = false;
+        }
+      }
+    }
+
     function captureBookmark() {
       applyCameraFromSpherical(camState);
       const stepIdx = clamp(Math.round(state.smoothT), 0, steps.length - 1);
@@ -1301,6 +1382,7 @@
         stepIdx,
         stepTitle: steps[stepIdx]?.title || `Step ${stepIdx}`,
         xray: state.xray,
+        hiddenParts: [...userHiddenParts],
         viewInfo,
         badgeLabel: `Step ${stepIdx} · ${viewInfo.viewLabel}`,
       };
@@ -1434,6 +1516,11 @@
         state.xray = bm.xray;
         notifyParentConfig();
       }
+      if (Array.isArray(bm.hiddenParts)) {
+        userHiddenParts.clear();
+        for (const id of bm.hiddenParts) userHiddenParts.add(id);
+        Object.keys(partBtnsById).forEach(syncPartVisibilityUi);
+      }
       camGoal.yaw = bm.yaw;
       camGoal.pitch = bm.pitch;
       camGoal.dist = bm.dist;
@@ -1460,27 +1547,38 @@
     function projectItemAnchor(item) {
       const tm = item.targetMesh;
       if (!tm || !tm.visible || (tm.material?.opacity ?? 1) < 0.05) {
-        return { visible: false, x: 0, y: 0, occluded: true };
+        return { visible: false, x: 0, y: 0, occluded: true, centerX: 0, centerY: 0, normDx: 0, normDy: -1 };
       }
       const w = stage.clientWidth || 1;
       const h = stage.clientHeight || 1;
-      const lift = Math.min(2.2, Math.max(0.45, assemblyRadius * 0.032));
+      const pinLift = Math.min(0.6, Math.max(0.14, assemblyRadius * 0.01));
+      const rayLift = Math.min(2.2, Math.max(0.45, assemblyRadius * 0.032));
       const worldPt = item.localAnchor.clone().applyMatrix4(tm.matrixWorld);
-      const worldNrm = item.localNormal.clone().transformDirection(tm.matrixWorld);
-      const anchor = worldPt.addScaledVector(worldNrm, lift);
+      const worldNrm = item.localNormal.clone().transformDirection(tm.matrixWorld).normalize();
+      const surfacePt = worldPt.clone().addScaledVector(worldNrm, pinLift);
+      const rayTarget = worldPt.clone().addScaledVector(worldNrm, rayLift);
 
-      const ndc = anchor.clone().project(camera);
+      const ndc = surfacePt.clone().project(camera);
       if (ndc.z > 1 || ndc.z < -1) {
-        return { visible: false, x: 0, y: 0, occluded: true };
+        return { visible: false, x: 0, y: 0, occluded: true, centerX: w * 0.5, centerY: h * 0.5, normDx: 0, normDy: -1 };
       }
 
       const x = (ndc.x * 0.5 + 0.5) * w;
       const y = (-ndc.y * 0.5 + 0.5) * h;
 
+      const tipNdc = worldPt.clone().addScaledVector(worldNrm, Math.max(2.5, assemblyRadius * 0.08)).project(camera);
+      const tx = (tipNdc.x * 0.5 + 0.5) * w;
+      const ty = (-tipNdc.y * 0.5 + 0.5) * h;
+      const nLen = Math.hypot(tx - x, ty - y) || 1;
+
+      const cNdc = camState.target.clone().project(camera);
+      const centerX = (cNdc.x * 0.5 + 0.5) * w;
+      const centerY = (-cNdc.y * 0.5 + 0.5) * h;
+
       let occluded = false;
       const opaqueMeshes = pickableMeshes.filter((m) => m.visible && (m.material?.opacity ?? 1) >= 0.45);
       if (opaqueMeshes.length) {
-        const toAnchor = anchor.clone().sub(camera.position);
+        const toAnchor = rayTarget.clone().sub(camera.position);
         const dist = toAnchor.length();
         if (dist > 1e-3) {
           raycaster.set(camera.position, toAnchor.divideScalar(dist));
@@ -1494,7 +1592,39 @@
         }
       }
 
-      return { visible: true, x, y, occluded };
+      return {
+        visible: true,
+        x,
+        y,
+        occluded,
+        centerX,
+        centerY,
+        normDx: (tx - x) / nLen,
+        normDy: (ty - y) / nLen,
+      };
+    }
+
+    function resolveWkCalloutVertical(group, minY, maxY, minGap) {
+      if (group.length <= 1) {
+        if (group.length === 1) group[0].shelfY = clamp(group[0].shelfY, minY, maxY);
+        return;
+      }
+      group.sort((a, b) => a.shelfY - b.shelfY);
+      group[0].shelfY = Math.max(minY, group[0].shelfY);
+      for (let i = 1; i < group.length; i++) {
+        if (group[i].shelfY < group[i - 1].shelfY + minGap) {
+          group[i].shelfY = group[i - 1].shelfY + minGap;
+        }
+      }
+      const last = group.length - 1;
+      if (group[last].shelfY > maxY) {
+        group[last].shelfY = maxY;
+        for (let i = last - 1; i >= 0; i--) {
+          if (group[i].shelfY > group[i + 1].shelfY - minGap) {
+            group[i].shelfY = Math.max(minY, group[i + 1].shelfY - minGap);
+          }
+        }
+      }
     }
 
     function redrawBadges({ onlyUids = null } = {}) {
@@ -1502,48 +1632,172 @@
       badgeCtx.clearRect(0, 0, badgeCanvas.width, badgeCanvas.height);
       badgeCtx.scale(badgeDpr, badgeDpr);
 
-      if (!onlyUids) screenBadges = [];
+      const isSnap = Boolean(onlyUids);
+      const w = stage.clientWidth || 1;
+      const h = stage.clientHeight || 1;
+      const dark = isDarkTheme();
+      const pulsePhase = (performance.now() % 1800) / 1800;
 
+      const minY = 58;
+      const maxY = Math.max(minY + 24, h - (isSnap ? 26 : 64));
+      const marginX = 12;
+      const boxH = 25;
+      const badgeW = 24;
+      const elbowDx = 28;
+      const shelfDx = 18;
+      const reachX = elbowDx + shelfDx;
+
+      const layoutItems = [];
       for (const item of annotItems) {
         if (onlyUids && !onlyUids.has(item.uid)) continue;
         const proj = projectItemAnchor(item);
         if (!proj.visible) continue;
 
-        if (!onlyUids) {
-          screenBadges.push({ uid: item.uid, x: proj.x, y: proj.y, occluded: proj.occluded });
+        const numStr = String(item.displayNum || 1).padStart(2, '0');
+        const cleanComment = String(item.comment || '').replace(/\s+/g, ' ').trim();
+        const maxC = isSnap ? 34 : 28;
+        const commentTxt = cleanComment.length > maxC ? `${cleanComment.slice(0, maxC - 1)}…` : cleanComment;
+        const fallbackLbl = item.meta?.partLabel || (item.kind === 'stroke' ? '3D Ink' : 'Pin');
+        const displayTxt = commentTxt || (isSnap ? '' : fallbackLbl);
+        const hasComment = Boolean(commentTxt);
+
+        let boxW = badgeW;
+        if (displayTxt) {
+          badgeCtx.font = '550 11.5px "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+          boxW = Math.ceil(badgeW + badgeCtx.measureText(displayTxt).width + 18);
         }
 
-        const isSelected = item.uid === selectedAnnotUid && !onlyUids;
-        const r = isSelected ? 12 : 10.5;
+        const nBias = (proj.normDx || 0) * 18;
+        let dir = (proj.x - proj.centerX + nBias) >= 0 ? 1 : -1;
+        if (dir === 1 && proj.x + reachX + boxW > w - marginX && proj.x - reachX - boxW >= marginX) {
+          dir = -1;
+        } else if (dir === -1 && proj.x - reachX - boxW < marginX && proj.x + reachX + boxW <= w - marginX) {
+          dir = 1;
+        }
+
+        const dyPref = (proj.y < proj.centerY ? -26 : 24) + (proj.normDy || 0) * 8;
+        layoutItems.push({
+          uid: item.uid,
+          color: item.color,
+          x: proj.x,
+          y: proj.y,
+          occluded: proj.occluded,
+          numStr,
+          displayTxt,
+          hasComment,
+          boxW,
+          dir,
+          shelfY: clamp(proj.y + dyPref, minY, maxY),
+        });
+      }
+
+      resolveWkCalloutVertical(layoutItems.filter((it) => it.dir < 0), minY, maxY, 31);
+      resolveWkCalloutVertical(layoutItems.filter((it) => it.dir > 0), minY, maxY, 31);
+
+      const nextHitBoxes = [];
+      for (const it of layoutItems) {
+        const isSel = !isSnap && it.uid === selectedAnnotUid;
+        const dir = it.dir;
+        const elbowX = clamp(it.x + dir * elbowDx, marginX + 8, w - marginX - 8);
+        let attachX = elbowX + dir * shelfDx;
+        let boxX = dir > 0 ? attachX : attachX - it.boxW;
+        boxX = clamp(boxX, marginX, Math.max(marginX, w - marginX - it.boxW));
+        attachX = dir > 0 ? boxX : boxX + it.boxW;
+        const boxY = it.shelfY - boxH * 0.5;
 
         badgeCtx.save();
-        badgeCtx.globalAlpha = proj.occluded ? 0.3 : 1.0;
+        badgeCtx.globalAlpha = it.occluded ? 0.32 : 1.0;
 
-        if (!proj.occluded) {
-          badgeCtx.shadowColor = 'rgba(0, 0, 0, 0.48)';
-          badgeCtx.shadowBlur = 6;
-          badgeCtx.shadowOffsetY = 2;
+        if (!it.occluded && !isSnap && (isSel || layoutItems.length <= 4)) {
+          badgeCtx.save();
+          badgeCtx.strokeStyle = it.color;
+          badgeCtx.globalAlpha = (1 - pulsePhase) * (isSel ? 0.72 : 0.42);
+          badgeCtx.lineWidth = isSel ? 1.6 : 1.2;
+          badgeCtx.beginPath();
+          badgeCtx.arc(it.x, it.y, 5.5 + pulsePhase * (isSel ? 11 : 7.5), 0, Math.PI * 2);
+          badgeCtx.stroke();
+          badgeCtx.restore();
         }
 
+        badgeCtx.strokeStyle = it.color;
+        badgeCtx.lineWidth = isSel ? 2.1 : 1.6;
+        badgeCtx.lineCap = 'round';
+        badgeCtx.lineJoin = 'round';
+        if (it.occluded) badgeCtx.setLineDash([4, 3]);
         badgeCtx.beginPath();
-        badgeCtx.arc(proj.x, proj.y, r, 0, Math.PI * 2);
-        badgeCtx.fillStyle = item.color;
-        badgeCtx.fill();
+        badgeCtx.moveTo(it.x, it.y);
+        badgeCtx.lineTo(elbowX, it.shelfY);
+        badgeCtx.lineTo(attachX, it.shelfY);
+        badgeCtx.stroke();
+        badgeCtx.setLineDash([]);
 
-        badgeCtx.shadowBlur = 0;
-        badgeCtx.shadowOffsetY = 0;
-        badgeCtx.lineWidth = isSelected ? 2.6 : 2;
+        badgeCtx.beginPath();
+        badgeCtx.arc(it.x, it.y, isSel ? 5.2 : 4.4, 0, Math.PI * 2);
+        badgeCtx.fillStyle = it.color;
+        badgeCtx.fill();
+        badgeCtx.lineWidth = 1.8;
         badgeCtx.strokeStyle = '#ffffff';
-        if (proj.occluded) badgeCtx.setLineDash([3, 2]);
         badgeCtx.stroke();
 
-        badgeCtx.setLineDash([]);
+        if (!it.occluded) {
+          badgeCtx.shadowColor = 'rgba(0, 0, 0, 0.42)';
+          badgeCtx.shadowBlur = 10;
+          badgeCtx.shadowOffsetY = 3;
+        }
+        badgeCtx.fillStyle = dark ? 'rgba(20, 23, 30, 0.94)' : 'rgba(255, 255, 255, 0.96)';
+        badgeCtx.beginPath();
+        badgeCtx.roundRect(boxX, boxY, it.boxW, boxH, 5);
+        badgeCtx.fill();
+        badgeCtx.shadowBlur = 0;
+        badgeCtx.shadowOffsetY = 0;
+
+        badgeCtx.fillStyle = it.color;
+        badgeCtx.beginPath();
+        badgeCtx.roundRect(boxX, boxY, badgeW, boxH, it.displayTxt ? [5, 0, 0, 5] : 5);
+        badgeCtx.fill();
+
+        badgeCtx.strokeStyle = isSel
+          ? it.color
+          : (dark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(15, 23, 42, 0.16)');
+        badgeCtx.lineWidth = isSel ? 1.6 : 1;
+        badgeCtx.beginPath();
+        badgeCtx.roundRect(boxX, boxY, it.boxW, boxH, 5);
+        badgeCtx.stroke();
+
         badgeCtx.fillStyle = '#ffffff';
-        badgeCtx.font = '700 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+        badgeCtx.font = '800 10px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
         badgeCtx.textAlign = 'center';
         badgeCtx.textBaseline = 'middle';
-        badgeCtx.fillText(String(item.displayNum || 1), proj.x, proj.y + 0.5);
+        badgeCtx.fillText(it.numStr, boxX + badgeW * 0.5, it.shelfY + 0.5);
+
+        if (it.displayTxt) {
+          badgeCtx.fillStyle = it.hasComment
+            ? (dark ? '#f1f3f7' : '#15171a')
+            : (dark ? '#8a94a6' : '#68707d');
+          badgeCtx.font = '550 11.5px "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+          badgeCtx.textAlign = 'left';
+          badgeCtx.textBaseline = 'middle';
+          badgeCtx.fillText(it.displayTxt, boxX + badgeW + 8, it.shelfY + 0.5);
+        }
+
         badgeCtx.restore();
+
+        if (!isSnap) {
+          nextHitBoxes.push({
+            uid: it.uid,
+            occluded: it.occluded,
+            ax: it.x,
+            ay: it.y,
+            x0: boxX,
+            y0: boxY,
+            x1: boxX + it.boxW,
+            y1: boxY + boxH,
+          });
+        }
+      }
+
+      if (!isSnap) {
+        screenBadges = nextHitBoxes;
       }
     }
 
@@ -1552,7 +1806,8 @@
         for (let i = screenBadges.length - 1; i >= 0; i--) {
           const b = screenBadges[i];
           if ((pass === 0 && b.occluded) || (pass === 1 && !b.occluded)) continue;
-          if (Math.hypot(x - b.x, y - b.y) <= 13) return b.uid;
+          if (x >= b.x0 - 2 && x <= b.x1 + 2 && y >= b.y0 - 2 && y <= b.y1 + 2) return b.uid;
+          if (Math.hypot(x - b.ax, y - b.ay) <= 12) return b.uid;
         }
       }
       return '';
@@ -2157,9 +2412,7 @@
       const snapshots = [];
       for (const cluster of clusters) {
         const bm = cluster.bookmark;
-        if (typeof spec?.evaluateTimeline === 'function') {
-          spec.evaluateTimeline(bm.stepT, meshesById, { xray: bm.xray }, utils);
-        }
+        evaluateSceneTimeline(bm.stepT, bm.xray, new Set(bm.hiddenParts || []));
         const tempCam = {
           yaw: bm.yaw,
           pitch: bm.pitch,
@@ -2186,9 +2439,7 @@
       }
 
       // Restore live scene & camera state seamlessly
-      if (typeof spec?.evaluateTimeline === 'function') {
-        spec.evaluateTimeline(saved.smoothT, meshesById, { xray: saved.xray }, utils);
-      }
+      evaluateSceneTimeline(saved.smoothT, saved.xray, userHiddenParts);
       applyCameraFromSpherical(saved);
       scene.updateMatrixWorld(true);
       syncAnnotationWrappers();
@@ -2608,6 +2859,186 @@
       }
     }, { passive: false });
 
+    function syncLockedStepMetrics() {
+      if (!steps.length) return;
+      const w = stage.clientWidth;
+      const h = stage.clientHeight;
+      if (!w || !h) return;
+
+      const wasCollapsed = stepCard.classList.contains('wk-step-collapsed');
+      if (wasCollapsed) stepCard.classList.remove('wk-step-collapsed');
+      stepBody.style.height = 'auto';
+
+      const curIdx = clamp(state.activeIdx >= 0 ? state.activeIdx : Math.round(state.smoothT), 0, steps.length - 1);
+      let maxBodyH = 0;
+      for (let i = 0; i < steps.length; i++) {
+        const s = steps[i];
+        stepTitleEl.textContent = s.title || '';
+        stepDescEl.textContent = s.desc || '';
+        renderFocusChips(s.highlights);
+        maxBodyH = Math.max(maxBodyH, stepBody.scrollHeight, stepBody.offsetHeight);
+      }
+
+      const activeStep = steps[curIdx];
+      if (activeStep) {
+        stepTitleEl.textContent = activeStep.title || '';
+        stepDescEl.textContent = activeStep.desc || '';
+        renderFocusChips(activeStep.highlights);
+      }
+
+      const maxAllowedBodyH = Math.max(76, Math.min(Math.floor(h * 0.40), h - 300));
+      const lockedBodyH = Math.min(Math.ceil(maxBodyH), maxAllowedBodyH);
+      stepBody.style.height = `${lockedBodyH}px`;
+
+      const uncollapsedCardBottom = 60 + stepCard.offsetHeight;
+      stage.style.setProperty('--wk-scrubber-top', `${uncollapsedCardBottom + 14}px`);
+
+      if (wasCollapsed) stepCard.classList.add('wk-step-collapsed');
+    }
+
+    // Bottom-left 3D Axis Gizmo (matches Objects & Print Plate tabs)
+    const GIZMO_AXES = [
+      { label: 'X', dir: new THREE.Vector3(1, 0, 0), color: '#ff5722', pos: 'right', neg: 'left' },
+      { label: 'Y', dir: new THREE.Vector3(0, 0, -1), color: '#10b981', pos: 'back', neg: 'front' },
+      { label: 'Z', dir: new THREE.Vector3(0, 1, 0), color: '#38bdf8', pos: 'top', neg: 'bottom' },
+    ];
+    const GIZMO_TITLES = {
+      right: 'Right view (+X)',
+      left: 'Left view (−X)',
+      back: 'Back view (+Y)',
+      front: 'Front view (−Y)',
+      top: 'Top view (+Z)',
+      bottom: 'Bottom view (−Z)',
+    };
+    let gizmoHover = '';
+    let gizmoHits = [];
+    const gizmoInvQ = new THREE.Quaternion();
+
+    function hitGizmo(e) {
+      const r = gizmoCanvas.getBoundingClientRect();
+      const x = e.clientX - r.left;
+      const y = e.clientY - r.top;
+      let best = '';
+      let bestD = Infinity;
+      for (const t of gizmoHits) {
+        const d = Math.hypot(x - t.x, y - t.y);
+        if (d <= t.r + 3 && d < bestD) {
+          bestD = d;
+          best = t.view;
+        }
+      }
+      return best;
+    }
+
+    function snapWalkthroughCamera(view) {
+      state.userOrbit = true;
+      let nextYaw = camState.yaw;
+      let nextPitch = 0;
+      if (view === 'front') nextYaw = 0;
+      else if (view === 'back') nextYaw = Math.PI;
+      else if (view === 'right') nextYaw = Math.PI * 0.5;
+      else if (view === 'left') nextYaw = -Math.PI * 0.5;
+      else if (view === 'top') nextPitch = 1.45;
+      else if (view === 'bottom') nextPitch = -1.35;
+
+      const deltaYaw = Math.atan2(Math.sin(nextYaw - camState.yaw), Math.cos(nextYaw - camState.yaw));
+      camGoal.yaw = camState.yaw + deltaYaw;
+      camGoal.pitch = nextPitch;
+    }
+
+    gizmoCanvas.addEventListener('pointermove', (e) => {
+      const hit = hitGizmo(e);
+      if (hit !== gizmoHover) {
+        gizmoHover = hit;
+        gizmoCanvas.style.cursor = hit ? 'pointer' : 'default';
+        gizmoCanvas.title = hit ? GIZMO_TITLES[hit] : 'Click an axis to snap the view';
+      }
+    });
+    gizmoCanvas.addEventListener('pointerleave', () => {
+      gizmoHover = '';
+    });
+    gizmoCanvas.addEventListener('click', (e) => {
+      const hit = hitGizmo(e);
+      if (hit) snapWalkthroughCamera(hit);
+    });
+
+    function drawAxisGizmo() {
+      if (gizmoCanvas.offsetParent === null) return;
+      const gw = gizmoCanvas.width / badgeDpr;
+      const gh = gizmoCanvas.height / badgeDpr;
+      const cx = gw * 0.5;
+      const cy = gh * 0.5;
+      const R = Math.min(gw, gh) * 0.31;
+
+      gizmoCtx.setTransform(1, 0, 0, 1, 0, 0);
+      gizmoCtx.clearRect(0, 0, gizmoCanvas.width, gizmoCanvas.height);
+      gizmoCtx.scale(badgeDpr, badgeDpr);
+
+      gizmoInvQ.copy(camera.quaternion).invert();
+      const items = [];
+      for (const ax of GIZMO_AXES) {
+        for (const sign of [1, -1]) {
+          const v = ax.dir.clone().multiplyScalar(sign).applyQuaternion(gizmoInvQ);
+          items.push({
+            ax,
+            positive: sign > 0,
+            view: sign > 0 ? ax.pos : ax.neg,
+            x: cx + v.x * R,
+            y: cy - v.y * R,
+            z: v.z,
+          });
+        }
+      }
+      items.sort((a, b) => a.z - b.z);
+
+      gizmoHits = [];
+      gizmoCtx.lineCap = 'round';
+      for (const it of items) {
+        const hovered = it.view === gizmoHover;
+        const facing = 0.55 + 0.45 * Math.max(0, it.z);
+        if (it.positive) {
+          gizmoCtx.strokeStyle = it.ax.color;
+          gizmoCtx.globalAlpha = 0.88 * facing;
+          gizmoCtx.lineWidth = 2.2;
+          gizmoCtx.beginPath();
+          gizmoCtx.moveTo(cx, cy);
+          gizmoCtx.lineTo(it.x, it.y);
+          gizmoCtx.stroke();
+
+          const half = hovered ? 8.5 : 7.5;
+          gizmoCtx.globalAlpha = 1;
+          gizmoCtx.beginPath();
+          gizmoCtx.roundRect(it.x - half, it.y - half, half * 2, half * 2, 3.5);
+          gizmoCtx.fillStyle = it.ax.color;
+          gizmoCtx.fill();
+          if (hovered) {
+            gizmoCtx.lineWidth = 1.8;
+            gizmoCtx.strokeStyle = '#ffffff';
+            gizmoCtx.stroke();
+          }
+          gizmoCtx.fillStyle = '#ffffff';
+          gizmoCtx.font = '800 9.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+          gizmoCtx.textAlign = 'center';
+          gizmoCtx.textBaseline = 'middle';
+          gizmoCtx.fillText(it.ax.label, it.x, it.y + 0.5);
+          gizmoHits.push({ view: it.view, x: it.x, y: it.y, r: half + 1.5 });
+        } else {
+          const half = hovered ? 6 : 4.5;
+          gizmoCtx.globalAlpha = hovered ? 0.92 : 0.48 * facing;
+          gizmoCtx.beginPath();
+          gizmoCtx.roundRect(it.x - half, it.y - half, half * 2, half * 2, 2.5);
+          gizmoCtx.fillStyle = it.ax.color;
+          gizmoCtx.fill();
+          gizmoHits.push({ view: it.view, x: it.x, y: it.y, r: half + 2 });
+        }
+      }
+      gizmoCtx.globalAlpha = 1;
+      gizmoCtx.beginPath();
+      gizmoCtx.arc(cx, cy, 2.5, 0, Math.PI * 2);
+      gizmoCtx.fillStyle = getComputedStyle(gizmoCanvas).color || '#94a3b8';
+      gizmoCtx.fill();
+    }
+
     function resize() {
       const w = stage.clientWidth || 1;
       const h = stage.clientHeight || 1;
@@ -2619,11 +3050,19 @@
       badgeCanvas.height = Math.round(h * badgeDpr);
       measureCanvas.width = Math.round(w * badgeDpr);
       measureCanvas.height = Math.round(h * badgeDpr);
+      const gw = gizmoCanvas.clientWidth || 90;
+      const gh = gizmoCanvas.clientHeight || 90;
+      gizmoCanvas.width = Math.round(gw * badgeDpr);
+      gizmoCanvas.height = Math.round(gh * badgeDpr);
       const basePx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 12.5;
       measureLabelPx = clamp(basePx * 0.95, 11, 16);
+      syncLockedStepMetrics();
     }
     new ResizeObserver(resize).observe(stage);
     resize();
+    if (document.fonts?.ready) {
+      document.fonts.ready.then(() => syncLockedStepMetrics()).catch(() => {});
+    }
 
     camState.dist = stepFramedDist(steps[0].cam.dist);
     camGoal.dist = camState.dist;
@@ -2685,9 +3124,7 @@
 
       applyCameraFromSpherical(camState);
 
-      if (typeof spec?.evaluateTimeline === 'function') {
-        spec.evaluateTimeline(state.smoothT, meshesById, { xray: state.xray }, utils);
-      }
+      evaluateSceneTimeline(state.smoothT, state.xray, userHiddenParts);
 
       scene.updateMatrixWorld(true);
       syncAnnotationWrappers();
@@ -2697,11 +3134,11 @@
       for (const [id, mesh] of Object.entries(meshesById)) {
         if (!mesh.material?.emissive) continue;
         if (pinnedHighlightId === id) {
-          mesh.material.emissive.setHex(0x3b82f6);
+          mesh.material.emissive.setHex(0xff5722);
           mesh.material.emissiveIntensity = 0.34;
         } else if (hlSet.has(id)) {
-          mesh.material.emissive.setHex(0x38bdf8);
-          mesh.material.emissiveIntensity = 0.15;
+          mesh.material.emissive.setHex(0xf59e0b);
+          mesh.material.emissiveIntensity = 0.14;
         } else {
           mesh.material.emissive.setHex(0x000000);
           mesh.material.emissiveIntensity = 0;
@@ -2709,6 +3146,7 @@
       }
 
       renderer.render(scene, camera);
+      drawAxisGizmo();
       redrawBadges();
       redrawMeasurements();
     }

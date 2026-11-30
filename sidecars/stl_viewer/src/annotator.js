@@ -6,6 +6,7 @@
  * - Renders global #1..#N Retina badges (matching the unified Comments Dock)
  * - Supports multi-part, multi-angle clustered PNG snapshot capture at submit time
  */
+import { drawTetheredCallouts, hitTestCallout } from './callout_renderer.js';
 import { isDarkTheme } from './viewer.js';
 
 let nextObjAnnotUid = 1;
@@ -20,7 +21,7 @@ export class SpatialAnnotator {
     this.isMeasureActive = isMeasureActive || (() => false);
 
     this.drawMode = false;
-    this.color = '#ef4444';
+    this.color = '#ff5722';
     this.modelContext = {
       key: '__default__',
       filePath: '',
@@ -108,14 +109,7 @@ export class SpatialAnnotator {
   }
 
   _hitTestBadge(x, y) {
-    for (let pass = 0; pass < 2; pass++) {
-      for (let i = this.screenBadges.length - 1; i >= 0; i--) {
-        const b = this.screenBadges[i];
-        if ((pass === 0 && b.occluded) || (pass === 1 && !b.occluded)) continue;
-        if (Math.hypot(x - b.x, y - b.y) <= 13) return b.uid;
-      }
-    }
-    return '';
+    return hitTestCallout(this.screenBadges, x, y);
   }
 
   _syncCursor(hoverBadge = false, eShift = false, eAlt = false) {
@@ -340,8 +334,10 @@ export class SpatialAnnotator {
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     ctx.scale(this.dpr, this.dpr);
 
-    if (!onlyUids) this.screenBadges = [];
+    const w = this.canvas.width / this.dpr;
+    const h = this.canvas.height / this.dpr;
     const activeKey = this.modelContext.key;
+    const entries = [];
 
     for (const item of this.items) {
       if (item.modelKey !== activeKey) continue;
@@ -350,42 +346,33 @@ export class SpatialAnnotator {
       const proj = this.viewer.projectWorldAnchor(item.anchorWorld, item.anchorNormal);
       if (!proj.visible) continue;
 
-      if (!onlyUids) {
-        this.screenBadges.push({ uid: item.uid, x: proj.x, y: proj.y, occluded: proj.occluded });
-      }
+      entries.push({
+        uid: item.uid,
+        displayNum: item.displayNum || 1,
+        color: item.color,
+        comment: item.comment || '',
+        fallbackLabel: item.kind === 'stroke' ? '3D Ink' : 'Pin',
+        x: proj.x,
+        y: proj.y,
+        occluded: proj.occluded,
+        centerX: proj.centerX,
+        centerY: proj.centerY,
+        normDx: proj.normDx,
+        normDy: proj.normDy,
+      });
+    }
 
-      const isSelected = item.uid === this.selectedUid && !onlyUids;
-      const r = isSelected ? 12 : 10.5;
+    const hitBoxes = drawTetheredCallouts(ctx, entries, {
+      width: w,
+      height: h,
+      dark: isDarkTheme(),
+      selectedUid: this.selectedUid,
+      isSnapshot: Boolean(onlyUids),
+      pulsePhase: (performance.now() % 1800) / 1800,
+    });
 
-      ctx.save();
-      ctx.globalAlpha = proj.occluded ? 0.3 : 1.0;
-
-      if (!proj.occluded) {
-        ctx.shadowColor = 'rgba(0, 0, 0, 0.48)';
-        ctx.shadowBlur = 6;
-        ctx.shadowOffsetY = 2;
-      }
-
-      ctx.beginPath();
-      ctx.arc(proj.x, proj.y, r, 0, Math.PI * 2);
-      ctx.fillStyle = item.color;
-      ctx.fill();
-
-      ctx.shadowBlur = 0;
-      ctx.shadowOffsetY = 0;
-      ctx.lineWidth = isSelected ? 2.6 : 2;
-      ctx.strokeStyle = '#ffffff';
-      if (proj.occluded) ctx.setLineDash([3, 2]);
-      ctx.stroke();
-
-      ctx.setLineDash([]);
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '700 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(String(item.displayNum || 1), proj.x, proj.y + 0.5);
-
-      ctx.restore();
+    if (!onlyUids) {
+      this.screenBadges = hitBoxes;
     }
   }
 
