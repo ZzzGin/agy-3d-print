@@ -4,94 +4,217 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>agy-3d-print — Interactive Product Deck</title>
-  <link rel="stylesheet" href="./deck.css?v=2" />
+  <link rel="stylesheet" href="./deck.css?v=3" />
 </head>
 <body>
   <div id="deck-shell" class="deck-shell">
     <!-- ====================================================================
-         SLIDE 0: PRODUCT COVER & INSTALLATION + LIVE ROTATING 3D EDC
+         SLIDE 0: HERO SIDE-BY-SIDE SHOWDOWN (MANUAL CAD VS POINT & CIRCLE AI)
          ==================================================================== -->
-    <section id="cover-slide" class="cover-slide" aria-label="Product Cover and Installation">
-      <div class="cover-left">
-        <div class="brand-hero-row">
-          <svg class="hero-cube-logo" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-            <polygon points="16,2.5 28.5,9.8 16,17 3.5,9.8" fill="#ff7a33" />
-            <polygon points="3.5,9.8 16,17 16,29.5 3.5,22.2" fill="#e2e8f0" />
-            <polygon points="16,17 28.5,9.8 28.5,22.2 16,29.5" fill="#ff4d00" />
-          </svg>
-          <a
-            href="https://github.com/ZzzGin/agy-3d-print"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="repo-pill"
-          >
-            <span>github.com/ZzzGin/agy-3d-print</span>
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M7 17L17 7"/><path d="M7 7h10v10"/>
+    <section id="cover-slide" class="cover-slide" aria-label="Side-by-Side CAD vs AI Comparison">
+      <!-- Compact Top Brand, Hook & Quick Install Header -->
+      <header class="hero-top-bar">
+        <div class="hero-brand-block">
+          <div class="hero-title-row">
+            <svg class="hero-cube-logo" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+              <polygon points="16,2.5 28.5,9.8 16,17 3.5,9.8" fill="#ff7a33" />
+              <polygon points="3.5,9.8 16,17 16,29.5 3.5,22.2" fill="#e2e8f0" />
+              <polygon points="16,17 28.5,9.8 28.5,22.2 16,29.5" fill="#ff4d00" />
             </svg>
-          </a>
+            <h1 class="hero-brand-name">agy-3d-print</h1>
+            <a
+              href="https://github.com/ZzzGin/agy-3d-print"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="repo-pill"
+            >
+              <span>github.com/ZzzGin/agy-3d-print</span>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M7 17L17 7"/><path d="M7 7h10v10"/>
+              </svg>
+            </a>
+          </div>
+          <p class="hero-hook-line">
+            Double-click or circle directly on 3D models to tell AI what to modify — no manual CAD tree surgery.
+          </p>
         </div>
 
-        <h1 class="cover-title">agy-3d-print</h1>
-        <p class="cover-tagline">
-          Turn everyday sparks into verified, ready-to-print 3D objects inside <strong>Google Antigravity</strong>.
-        </p>
-
-        <!-- Zero-CLI Chat Prompt + Terminal Clone Install Card -->
-        <div class="install-card">
-          <div class="install-card-hdr">
-            <span class="install-lbl">QUICK INSTALL · PASTE INTO ANTIGRAVITY CHAT</span>
-            <button type="button" id="btn-copy-install" class="copy-btn">Copy Prompt</button>
-          </div>
-          <pre id="install-code" class="install-code">Install https://github.com/ZzzGin/agy-3d-print into ~/.gemini/config/plugins/antigravity-3d-print</pre>
-          <div class="install-alt-row">
-            <span class="install-alt-lbl">OR TERMINAL</span>
-            <code class="install-alt-cmd">git clone https://github.com/ZzzGin/agy-3d-print.git ~/.gemini/config/plugins/antigravity-3d-print</code>
-            <button type="button" id="btn-copy-git" class="copy-btn copy-btn-sm">Copy</button>
-          </div>
-        </div>
-
-        <div class="cover-cta-row">
-          <button type="button" id="btn-cover-next" class="btn-primary-lg">
-            <span>Why agy-3d-print?</span>
-            <span class="arrow">→</span>
+        <div class="hero-install-actions">
+          <button type="button" id="btn-copy-install" class="hero-copy-pill">
+            Copy Install Prompt
           </button>
-          <span class="click-hint">Click to step through the story &amp; live demo</span>
+          <button type="button" id="btn-toggle-install" class="hero-install-btn">
+            Install Guide
+          </button>
+
+          <!-- Floating Install Commands Popover -->
+          <div id="install-popover" class="install-popover hidden">
+            <div class="install-pop-hdr">
+              <span>INSTALL IN GOOGLE ANTIGRAVITY</span>
+              <button type="button" id="btn-close-install" class="install-pop-close" aria-label="Close">×</button>
+            </div>
+            <div class="install-pop-sec">
+              <div class="install-card-hdr">
+                <span class="install-lbl">PASTE INTO ANTIGRAVITY CHAT</span>
+                <button type="button" id="btn-copy-install-modal" class="copy-btn copy-btn-sm">Copy</button>
+              </div>
+              <pre id="install-code" class="install-code">Install https://github.com/ZzzGin/agy-3d-print into ~/.gemini/config/plugins/antigravity-3d-print</pre>
+            </div>
+            <div class="install-alt-row">
+              <span class="install-alt-lbl">OR TERMINAL</span>
+              <code class="install-alt-cmd">git clone https://github.com/ZzzGin/agy-3d-print.git ~/.gemini/config/plugins/antigravity-3d-print</code>
+              <button type="button" id="btn-copy-git" class="copy-btn copy-btn-sm">Copy</button>
+            </div>
+          </div>
         </div>
+      </header>
+
+      <!-- Shared Modification Task Banner -->
+      <div class="compare-task-strip">
+        <span class="task-kicker">SAME EDIT GOAL</span>
+        <span class="task-goal-item"><strong>#01</strong> Swap round screw hole -&gt; M3 hex socket</span>
+        <span class="task-sep">+</span>
+        <span class="task-goal-item"><strong>#02</strong> Close front gap &amp; add slider lock wheel</span>
       </div>
 
-      <!-- Rotating 3D Utility Blade EDC Showcase -->
-      <div class="cover-right">
-        <div id="intro-3d-slot" class="intro-3d-card">
-          <div class="intro-3d-badge">LIVE 3D · UTILITY BLADE 3-IN-1 EDC</div>
-          <div class="intro-3d-caption">
-            <strong>3-in-1 Utility Blade Pocket Tool</strong>
-            <span>6 watertight parts · 0 supports · Built &amp; refined via AI conversation</span>
+      <!-- 50/50 Live Split-Screen Comparison Arena -->
+      <div class="compare-arena">
+        <!-- LEFT HALF: TRADITIONAL PARAMETRIC CAD MANUAL MODIFICATION -->
+        <div id="hero-cad-window" class="cmp-window cad-cmp-window">
+          <div class="cmp-window-bar cad-cmp-bar">
+            <div class="cmp-bar-left">
+              <span class="cmp-tag bad">MANUAL CAD</span>
+              <span class="cmp-win-title">Feature-Tree Edit · Blade_Holder_v1.step</span>
+            </div>
+            <div id="hero-cad-clock" class="cmp-clock bad">00:00 min</div>
+          </div>
+
+          <div class="hcad-ribbon" aria-hidden="true">
+            <span id="hcad-rollback" class="hcad-btn">Rollback</span>
+            <span id="hcad-sketch" class="hcad-btn">Edit Sketch</span>
+            <span id="hcad-hex" class="hcad-btn">6-Pt Hex</span>
+            <span id="hcad-dim" class="hcad-btn">Constrain</span>
+            <span id="hcad-ext" class="hcad-btn">Extrude</span>
+            <span id="hcad-rebuild" class="hcad-btn">Rebuild All</span>
+          </div>
+
+          <div class="hcad-body">
+            <aside class="hcad-tree">
+              <div class="hcad-tree-hdr">FEATURE TREE</div>
+              <div class="hcad-tree-list">
+                <div id="hct-base" class="hcad-item">BaseFrame <span class="ct-tag ok">OK</span></div>
+                <div id="hct-slot" class="hcad-item">BladeSlot <span class="ct-tag ok">OK</span></div>
+                <div id="hct-hole" class="hcad-item">RoundHole1 <span id="hct-hole-tag" class="ct-tag ok">OK</span></div>
+                <div id="hct-boss" class="hcad-item hidden">WheelBoss <span id="hct-boss-tag" class="ct-tag warn">DOF</span></div>
+                <div id="hct-rail" class="hcad-item">SlotRail_Ref <span id="hct-rail-tag" class="ct-tag ok">OK</span></div>
+                <div id="hct-fil" class="hcad-item">Fillet_R1.2 <span id="hct-fil-tag" class="ct-tag ok">OK</span></div>
+                <div id="hct-mate" class="hcad-item">AssyMate_02 <span id="hct-mate-tag" class="ct-tag ok">OK</span></div>
+              </div>
+            </aside>
+
+            <div id="cad-viewport-wrap" class="cad-viewport-wrap">
+              <canvas id="cad-sim-canvas" class="cad-sim-canvas"></canvas>
+
+              <div id="hcad-phase-pill" class="hcad-phase-pill">
+                STEP 1 · LOCATE &amp; ROLL BACK SKETCH
+              </div>
+
+              <div id="cad-error-banner" class="cad-error-banner hidden">
+                <div class="cad-err-title">REBUILD FAILED · 3 Downstream References Broken</div>
+                <div class="cad-err-sub">Editing Sketch2 invalidated face IDs on SlotRail_Ref, Fillet_R1.2 &amp; AssyMate_02.</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Dedicated Simulated Cursor for Left CAD Pane -->
+          <div id="cad-cursor" class="cad-mini-cursor hidden">
+            <svg class="cad-cursor-svg" viewBox="0 0 24 24" fill="none">
+              <path d="M4 2L20 11.2L12.6 13.1L9.3 20.5L4 2Z" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.8" stroke-linejoin="round"/>
+            </svg>
+            <span id="cad-cursor-badge" class="cad-cursor-badge hidden">Click</span>
+          </div>
+        </div>
+
+        <!-- RIGHT HALF: AGY-3D-PRINT (DOUBLE-CLICK & CIRCLE TO TALK TO AI) -->
+        <div id="hero-agy-window" class="cmp-window agy-cmp-window">
+          <div class="cmp-window-bar agy-cmp-bar">
+            <div class="cmp-bar-left">
+              <span class="cmp-tag ok">AGY-3D-PRINT</span>
+              <span class="cmp-win-title">Double-Click &amp; Circle -&gt; AI Edits</span>
+            </div>
+            <div id="hero-agy-clock" class="cmp-clock ok">00:00 sec</div>
+          </div>
+
+          <div id="intro-3d-slot" class="hero-3d-stage">
+            <div id="hero-gesture-pill" class="hero-gesture-pill">
+              1 · DOUBLE-CLICK ON 3D MODEL TO PIN #01
+            </div>
+
+            <div id="hero-ai-card" class="ai-working-card hidden">
+              <div class="ai-spinner"></div>
+              <div class="ai-working-copy">
+                <strong>Antigravity AI is modifying CAD…</strong>
+                <span>Applying #01 pin + #02 circle &amp; verifying 0 collisions</span>
+              </div>
+            </div>
+
+            <div id="hero-annot-dock" class="hero-annot-dock">
+              <div class="hero-annot-top">
+                <span id="hero-annot-hdr" class="hero-annot-hdr">3D Spatial Annotations (0)</span>
+                <button type="button" id="hero-send-btn" class="annot-send-btn">Send to AI</button>
+              </div>
+              <div id="hero-annot-items" class="hero-annot-items">
+                <span class="hero-annot-placeholder">Double-click a point or Shift-drag to circle any flaw on the 3D mesh…</span>
+              </div>
+            </div>
+
+            <div id="hero-done-banner" class="hero-done-banner hidden">
+              <strong>Updated in 45s:</strong> M3 Hex Socket + Lock Wheel Added · 0 Collisions · Drag to Orbit
+            </div>
           </div>
         </div>
       </div>
+
+      <!-- Bottom Takeaway + Gated CTA into 5-Step Demo -->
+      <footer class="hero-bottom-bar">
+        <div class="hero-skill-note">
+          <span class="skill-mini-tag">BUILT-IN DFAM SKILL</span>
+          <span>Auto-enforces 45° support-free overhangs, anti-warping chamfers, XY layer strength &amp; manifold/collision checks.</span>
+        </div>
+
+        <div class="hero-cta-btns">
+          <button type="button" id="btn-hero-replay" class="btn-secondary-lg">
+            Replay
+          </button>
+          <button type="button" id="btn-cover-next" class="btn-primary-lg is-disabled" disabled>
+            <span id="btn-cover-next-lbl">Start 5-Step Workflow Demo</span>
+            <span class="arrow">→</span>
+            <span id="btn-cover-prog" class="btn-next-prog"></span>
+          </button>
+        </div>
+      </footer>
     </section>
 
     <!-- ====================================================================
-         SLIDES 1–6: LEFT PUNCHY EXPLANATION + RIGHT ANIMATED STORY / DEMO
+         SLIDES 1–5: STEP-BY-STEP WORKFLOW DEMO (STEPS 01–05)
          ==================================================================== -->
-    <section id="stage-slide" class="stage-slide hidden" aria-label="Interactive Story and Live Demo">
+    <section id="stage-slide" class="stage-slide hidden" aria-label="Step-by-Step Live Demo">
       <!-- LEFT COLUMN: LARGE, CONCISE STORYTELLING + GATED NEXT BUTTON -->
       <aside class="pitch-sidebar">
         <div class="pitch-top">
           <div class="step-kicker-row">
-            <span id="step-badge" class="step-badge">WHY AGY-3D-PRINT</span>
+            <span id="step-badge" class="step-badge">STEP 01 / 05</span>
             <button type="button" id="btn-replay" class="replay-pill" title="Replay animation on this slide">
               Replay
             </button>
           </div>
 
           <h2 id="pitch-heading" class="pitch-heading">
-            Everyday Ideas Fade When CAD Takes Hours.
+            Start with an Idea &amp; a Reference Photo.
           </h2>
 
           <p id="pitch-desc" class="pitch-desc">
-            You spot a real need in daily life—until you remember modeling it in CAD will take over an hour, and the spark quietly disappears.
+            Drop a dimension diagram into Antigravity and describe what you want in plain language.
           </p>
 
           <!-- Synced Live Beat Cards -->
@@ -105,7 +228,7 @@
               ← Back
             </button>
             <button type="button" id="btn-next" class="btn-primary-lg flex-1 is-disabled" disabled>
-              <span id="btn-next-label">Next: Describe Your Idea</span>
+              <span id="btn-next-label">Next: Preview &amp; Measure</span>
               <span class="arrow">→</span>
               <span id="btn-next-prog" class="btn-next-prog"></span>
             </button>
@@ -113,244 +236,10 @@
         </div>
       </aside>
 
-      <!-- RIGHT COLUMN: FULL-SIZE ANIMATED STORY OR LIVE DEMO WINDOW -->
+      <!-- RIGHT COLUMN: FULL-SIZE LIVE DEMO WINDOW -->
       <div class="demo-stage-wrap">
         <!-- ================================================================
-             RIGHT MODE 0: COMPLEX PARAMETRIC CAD WORKBENCH (SLIDE 1: WHY?)
-             ================================================================ -->
-        <div id="story-window" class="demo-window cad-suite-window hidden">
-          <!-- CAD Suite Title Bar -->
-          <div class="demo-window-bar cad-title-bar">
-            <div class="traffic-lights" aria-hidden="true">
-              <span class="tl-dot red"></span><span class="tl-dot yellow"></span><span class="tl-dot green"></span>
-            </div>
-            <div class="cad-window-title">
-              <span class="cad-app-tag">PARAMETRIC CAD PRO</span>
-              <span>Untitled_Blade_Holder_v1.step* [Unsaved]</span>
-            </div>
-            <div id="cad-clock-pill" class="cad-clock-pill">BODY 1 OF 6</div>
-          </div>
-
-          <!-- CAD Menu Strip -->
-          <div class="cad-menubar" aria-hidden="true">
-            <span class="active">SOLID</span>
-            <span>SURFACE</span>
-            <span>MESH</span>
-            <span>SHEET METAL</span>
-            <span>ASSEMBLIES</span>
-            <span>CONSTRUCT</span>
-            <span>INSPECT</span>
-            <span>SOLVER</span>
-          </div>
-
-          <!-- Dense Multi-Group Parametric CAD Ribbon -->
-          <div class="cad-ribbon">
-            <div class="cad-tool-group">
-              <div class="cad-tools-row">
-                <button type="button" id="cad-t-sketch" class="cad-tbtn">
-                  <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="2.5" width="13" height="13" stroke-dasharray="2.5 2"/><circle cx="2.5" cy="2.5" r="1.5" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.5" fill="currentColor"/></svg>
-                  <span>Sketch</span>
-                </button>
-                <button type="button" id="cad-t-rect" class="cad-tbtn">
-                  <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4.5" width="12" height="9"/></svg>
-                  <span>2-Pt Rect</span>
-                </button>
-                <button type="button" id="cad-t-line" class="cad-tbtn">
-                  <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6"><polyline points="2.5,14.5 7.5,5 12,11 15.5,3.5"/></svg>
-                  <span>Polyline</span>
-                </button>
-                <button type="button" id="cad-t-circle" class="cad-tbtn">
-                  <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="9" cy="9" r="5.8"/><circle cx="9" cy="9" r="1" fill="currentColor"/></svg>
-                  <span>Circle</span>
-                </button>
-                <button type="button" id="cad-t-dim" class="cad-tbtn">
-                  <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="3" y1="13" x2="15" y2="13"/><line x1="3" y1="5" x2="3" y2="15"/><line x1="15" y1="5" x2="15" y2="15"/></svg>
-                  <span>Dimension</span>
-                </button>
-              </div>
-              <div class="cad-grp-lbl">SKETCH</div>
-            </div>
-
-            <div class="cad-tool-group">
-              <div class="cad-tools-row">
-                <button type="button" id="cad-t-extrude" class="cad-tbtn">
-                  <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6"><polygon points="9,2.5 15,6 9,9.5 3,6"/><polyline points="3,6 3,12.5 9,16 15,12.5 15,6"/><line x1="9" y1="9.5" x2="9" y2="16"/></svg>
-                  <span>Extrude</span>
-                </button>
-                <button type="button" id="cad-t-cut" class="cad-tbtn">
-                  <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="4" width="10" height="10"/><rect x="7" y="2.5" width="8.5" height="8.5" stroke-dasharray="2 1.8"/></svg>
-                  <span>Bool Cut</span>
-                </button>
-                <button type="button" id="cad-t-fillet" class="cad-tbtn">
-                  <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 15V9a6 6 0 0 1 6-6h6"/><path d="M3 9V3h6" stroke-dasharray="2 2" opacity="0.55"/></svg>
-                  <span>Fillet</span>
-                </button>
-                <button type="button" id="cad-t-shell" class="cad-tbtn">
-                  <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="3.5" width="13" height="11"/><rect x="5.2" y="6.2" width="7.6" height="5.6"/></svg>
-                  <span>Shell</span>
-                </button>
-              </div>
-              <div class="cad-grp-lbl">CREATE &amp; MODIFY</div>
-            </div>
-
-            <div class="cad-tool-group">
-              <div class="cad-tools-row">
-                <button type="button" id="cad-t-coinc" class="cad-tbtn compact">
-                  <span class="c-glyph">+</span><span>Coinc</span>
-                </button>
-                <button type="button" id="cad-t-perp" class="cad-tbtn compact">
-                  <span class="c-glyph">⊥</span><span>Perp</span>
-                </button>
-                <button type="button" id="cad-t-par" class="cad-tbtn compact">
-                  <span class="c-glyph">//</span><span>Parallel</span>
-                </button>
-                <button type="button" id="cad-t-sym" class="cad-tbtn compact">
-                  <span class="c-glyph">][</span><span>Symm</span>
-                </button>
-              </div>
-              <div class="cad-grp-lbl">CONSTRAINTS</div>
-            </div>
-          </div>
-
-          <!-- 3-Column Complex CAD Body -->
-          <div id="cad-workspace-grid" class="cad-workspace-grid">
-            <!-- Left Feature Tree Browser -->
-            <aside class="cad-left-tree">
-              <div class="cad-pane-hdr">MODEL BROWSER</div>
-              <div id="cad-tree-list" class="cad-tree-list">
-                <div class="cad-tree-item muted">Units: mm (ISO)</div>
-                <div class="cad-tree-item">Origin (XYZ, Planes)</div>
-                <div id="ct-sk1" class="cad-tree-item hidden">Sketch1: Base Profile <span id="ct-sk1-tag" class="ct-tag warn">14 DOF</span></div>
-                <div id="ct-sk2" class="cad-tree-item hidden">Sketch2: Inner Channel <span class="ct-tag warn">8 DOF</span></div>
-                <div id="ct-ext1" class="cad-tree-item hidden">Extrude1: Base [8.2 mm]</div>
-                <div id="ct-cut1" class="cad-tree-item hidden">PocketCut1: Slot [-4.6 mm]</div>
-                <div id="ct-sk3" class="cad-tree-item hidden">Sketch3: Undercut Rail <span id="ct-sk3-tag" class="ct-tag err">CONFLICT</span></div>
-                <div id="ct-fil1" class="cad-tree-item hidden err-row">Fillet1: R1.20 [FAILED]</div>
-                <div class="cad-tree-sep"></div>
-                <div class="cad-tree-item muted">Parts Needed: 6</div>
-                <div id="ct-parts-done" class="cad-tree-item">Completed: 0 / 6 (0%)</div>
-              </div>
-            </aside>
-
-            <!-- Center Technical CAD Viewport -->
-            <div id="cad-viewport-wrap" class="cad-viewport-wrap">
-              <canvas id="cad-sim-canvas" class="cad-sim-canvas"></canvas>
-
-              <!-- Prominent Narrative Elapsed-Time Stage -->
-              <div id="cad-time-stage" class="cad-time-stage">
-                <div class="cad-time-main-row">
-                  <div class="cad-time-clock-col">
-                    <span class="cad-time-kicker">TIME SPENT IN CAD</span>
-                    <div class="cad-big-clock-wrap">
-                      <span id="cad-big-clock" class="cad-big-clock">00:00</span>
-                      <span id="cad-big-unit" class="cad-big-unit">min</span>
-                    </div>
-                  </div>
-                  <div class="cad-time-story-col">
-                    <span id="cad-story-phase" class="cad-story-phase">INITIAL SPARK</span>
-                    <div id="cad-story-quote" class="cad-story-quote">“Just a quick pocket blade holder — 10 mins max.”</div>
-                  </div>
-                </div>
-                <div class="cad-time-meter-row">
-                  <div class="cad-time-bar-track">
-                    <div id="cad-time-bar-fill" class="cad-time-bar-fill"></div>
-                  </div>
-                  <span id="cad-parts-ratio" class="cad-parts-ratio">0 / 6 PARTS</span>
-                </div>
-              </div>
-
-              <!-- Active CAD Mode Pill -->
-              <div id="cad-vp-hud" class="cad-vp-hud">
-                <span id="cad-mode-lbl">ACTIVE: SELECT PLANE</span>
-                <span id="cad-dof-lbl" class="cad-dof-pill">Unconstrained</span>
-              </div>
-
-              <!-- Solver Error Banner (pops up during Fillet / Over-constraint failure) -->
-              <div id="cad-error-banner" class="cad-error-banner hidden">
-                <div class="cad-err-title">SOLVER ERROR · Compute Failed (4 Conflicts)</div>
-                <div class="cad-err-sub">Fillet1: Self-intersecting tangent chain on edgeLoop[4]. Sketch3 has over-constrained dimensions d7, d9.</div>
-              </div>
-
-              <!-- Final Takeover Overlay: Dramatic Time Contrast vs agy-3d-print -->
-              <div id="cad-takeover-card" class="cad-takeover-card hidden">
-                <div class="cad-tk-compare">
-                  <div class="cad-tk-box old">
-                    <span class="tk-lbl">MANUAL CAD</span>
-                    <strong class="tk-time">01:25 hrs</strong>
-                    <span class="tk-meta">1 of 6 parts · Idea abandoned</span>
-                  </div>
-                  <div class="cad-tk-vs">-&gt;</div>
-                  <div class="cad-tk-box new">
-                    <span class="tk-lbl">WITH AGY-3D-PRINT</span>
-                    <strong class="tk-time">~3 mins</strong>
-                    <span class="tk-meta">All 6 parts · Ready to print</span>
-                  </div>
-                </div>
-                <div class="cad-tk-title">When a 5-minute idea takes 85 minutes of CAD, the spark dies.</div>
-                <div class="cad-tk-solution">
-                  <div class="cad-tk-desc">
-                    <strong>agy-3d-print</strong> turns plain-language ideas + photos into verified, print-ready 3D assemblies while your inspiration is still fresh.
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Right Parametric Inspector Dialog -->
-            <aside class="cad-right-insp">
-              <div id="cad-insp-hdr" class="cad-pane-hdr">PARAMETERS</div>
-              <div class="cad-insp-body">
-                <div class="cad-field">
-                  <span>Target Plane</span>
-                  <strong id="ci-plane">XY (+0.00 mm)</strong>
-                </div>
-                <div class="cad-field">
-                  <span>Length (d1)</span>
-                  <strong id="ci-d1">--</strong>
-                </div>
-                <div class="cad-field">
-                  <span>Width (d2)</span>
-                  <strong id="ci-d2">--</strong>
-                </div>
-                <div class="cad-field">
-                  <span>Blade Slot (d3)</span>
-                  <strong id="ci-d3">--</strong>
-                </div>
-                <div class="cad-field">
-                  <span>Extrude (d4)</span>
-                  <strong id="ci-d4">--</strong>
-                </div>
-                <div class="cad-field">
-                  <span>Fillet Radius</span>
-                  <strong id="ci-fillet">--</strong>
-                </div>
-                <div class="cad-field">
-                  <span>Print Clearance</span>
-                  <strong id="ci-clear">Manual calc…</strong>
-                </div>
-                <div class="cad-insp-status" id="ci-solver-box">
-                  Solver: Waiting for profile
-                </div>
-              </div>
-            </aside>
-          </div>
-
-          <!-- Bottom Parametric Feature Timeline & Coordinate Readout -->
-          <div class="cad-statusbar">
-            <div id="cad-timeline-steps" class="cad-timeline-steps">
-              <span class="ct-step on">Origin</span>
-              <span id="cts-1" class="ct-step">Sketch1</span>
-              <span id="cts-2" class="ct-step">Sketch2</span>
-              <span id="cts-3" class="ct-step">Extrude1</span>
-              <span id="cts-4" class="ct-step">Cut1</span>
-              <span id="cts-5" class="ct-step">Sketch3</span>
-              <span id="cts-6" class="ct-step">Fillet1</span>
-            </div>
-            <div id="cad-coords" class="cad-coords">X: 0.00  Y: 0.00  Z: 0.00 mm</div>
-          </div>
-        </div>
-
-        <!-- ================================================================
-             RIGHT MODE 1: INTERACTIVE APP WINDOW (SLIDES 2–6)
+             INTERACTIVE APP WINDOW (STEPS 01–05)
              ================================================================ -->
         <div id="demo-window" class="demo-window">
           <div class="demo-window-bar">
@@ -568,260 +457,17 @@
             </div>
           </div>
         </div>
-
-        <!-- ================================================================
-             RIGHT MODE 2: BUILT-IN DFAM SKILL & VERIFICATION SUITE (SLIDE 7)
-             ================================================================ -->
-        <div id="skill-window" class="demo-window skill-suite-window hidden">
-          <div class="demo-window-bar skill-title-bar">
-            <div class="traffic-lights" aria-hidden="true">
-              <span class="tl-dot red"></span><span class="tl-dot yellow"></span><span class="tl-dot green"></span>
-            </div>
-            <div class="cad-window-title">
-              <span class="skill-app-tag">BUNDLED SKILL</span>
-              <span>skills/3d-printing-project/SKILL.md</span>
-            </div>
-            <div class="skill-hdr-pill">DFAM + AUTO-QA</div>
-          </div>
-
-          <div class="skill-window-body">
-            <!-- 2x2 Visual Problem -> Fix Cross-Section Schematics -->
-            <div class="skill-dfam-grid">
-              <!-- Card 1: Overhangs & Bores -->
-              <article id="sk-card-0" class="skill-card">
-                <div class="skill-card-hdr">
-                  <span class="skill-card-title">01 · Overhangs &amp; Bores</span>
-                  <span class="skill-card-badge">0 Supports</span>
-                </div>
-                <svg class="skill-schem-svg" viewBox="0 0 380 232" fill="none" aria-label="Overhang and bore schematic">
-                  <!-- Problem Half -->
-                  <rect x="4" y="6" width="174" height="220" rx="10" class="schem-box bad" />
-                  <text x="16" y="26" class="schem-tag bad">NAIVE · &gt;45° SAG</text>
-                  <line x1="16" y1="176" x2="166" y2="176" class="schem-bed" />
-                  <!-- 90 deg cantilever -->
-                  <path d="M22 176V56H102V82H48V176Z" class="schem-part" />
-                  <line x1="48" y1="82" x2="102" y2="82" class="schem-err-line" />
-                  <path d="M52 83Q59 116 66 84Q74 124 82 84Q90 114 98 83" class="schem-droop" />
-                  <!-- Round horizontal bore sagging -->
-                  <path d="M112 56H164V176H112Z" class="schem-part" />
-                  <circle cx="138" cy="112" r="19" class="schem-hole-bg" />
-                  <circle cx="138" cy="112" r="19" class="schem-hole-outline" />
-                  <path d="M123 99Q138 119 153 99" class="schem-droop" />
-                  <text x="91" y="210" text-anchor="middle" class="schem-cap">90° ledge &amp; round bore sag</text>
-
-                  <!-- Arrow -->
-                  <path d="M183 116H196M192 111L197 116L192 121" class="schem-mid-arrow" />
-
-                  <!-- Skill Fix Half -->
-                  <rect x="202" y="6" width="174" height="220" rx="10" class="schem-box ok" />
-                  <text x="214" y="26" class="schem-tag ok">SKILL · &lt;=45° SELF-SUPPORT</text>
-                  <line x1="214" y1="176" x2="364" y2="176" class="schem-bed ok" />
-                  <!-- 45 deg chamfered cantilever -->
-                  <path d="M220 176V56H302V82L246 138V176Z" class="schem-part ok" />
-                  <line x1="246" y1="138" x2="302" y2="82" class="schem-ok-line" />
-                  <text x="284" y="132" class="schem-note ok">45°</text>
-                  <!-- Teardrop bore -->
-                  <path d="M310 56H362V176H310Z" class="schem-part ok" />
-                  <path d="M323.3 101.3L336 88.6L348.7 101.3A18 18 0 1 1 323.3 101.3Z" class="schem-hole-bg" />
-                  <path d="M323.3 101.3L336 88.6L348.7 101.3A18 18 0 1 1 323.3 101.3Z" class="schem-ok-line" />
-                  <text x="289" y="210" text-anchor="middle" class="schem-cap ok">45° bevel + teardrop crown</text>
-                </svg>
-              </article>
-
-              <!-- Card 2: Anti-Warping Bed Adhesion -->
-              <article id="sk-card-1" class="skill-card">
-                <div class="skill-card-hdr">
-                  <span class="skill-card-title">02 · Anti-Warping Base</span>
-                  <span class="skill-card-badge">Flat Z = 0</span>
-                </div>
-                <svg class="skill-schem-svg" viewBox="0 0 380 232" fill="none" aria-label="Anti-warping schematic">
-                  <!-- Problem Half -->
-                  <rect x="4" y="6" width="174" height="220" rx="10" class="schem-box bad" />
-                  <text x="16" y="26" class="schem-tag bad">NAIVE · CORNER PEEL</text>
-                  <line x1="16" y1="172" x2="166" y2="172" class="schem-bed heat" />
-                  <!-- Curled / warped slab -->
-                  <path d="M26 86Q91 100 156 86L152 140Q91 180 30 140Z" class="schem-part" />
-                  <path d="M30 140Q60 165 86 169M152 140Q122 165 96 169" class="schem-err-line" />
-                  <!-- Upward peel arrows -->
-                  <path d="M20 168V134M16 140L20 134L24 140" class="schem-err-arrow" />
-                  <path d="M162 168V134M158 140L162 134L166 140" class="schem-err-arrow" />
-                  <!-- Internal shrink arrows -->
-                  <path d="M52 118H78M73 114L78 118L73 122M130 118H104M109 114L104 118L109 122" class="schem-err-arrow" />
-                  <text x="91" y="210" text-anchor="middle" class="schem-cap">Shrink stress lifts corners</text>
-
-                  <!-- Arrow -->
-                  <path d="M183 116H196M192 111L197 116L192 121" class="schem-mid-arrow" />
-
-                  <!-- Skill Fix Half -->
-                  <rect x="202" y="6" width="174" height="220" rx="10" class="schem-box ok" />
-                  <text x="214" y="26" class="schem-tag ok">SKILL · CHAMFER + RELIEF</text>
-                  <line x1="214" y1="172" x2="364" y2="172" class="schem-bed ok" />
-                  <text x="289" y="72" text-anchor="middle" class="schem-note ok">45° CHAMFER + SLOTS</text>
-                  <!-- Flat slab with 45 deg bottom chamfers + stress-relief slots -->
-                  <path d="M224 90H264V122H272V90H306V122H314V90H354V156L338 172H240L224 156Z" class="schem-part ok" />
-                  <path d="M224 156L240 172H338L354 156" class="schem-ok-line" />
-                  <path d="M264 90V122H272V90M306 90V122H314V90" class="schem-ok-line" />
-                  <text x="289" y="152" text-anchor="middle" class="schem-note ok">Z = 0 FLUSH</text>
-                  <text x="289" y="210" text-anchor="middle" class="schem-cap ok">45° chamfer + relief grooves</text>
-                </svg>
-              </article>
-
-              <!-- Card 3: XY Layer Strength -->
-              <article id="sk-card-2" class="skill-card">
-                <div class="skill-card-hdr">
-                  <span class="skill-card-title">03 · Layer Strength</span>
-                  <span class="skill-card-badge">XY Loops</span>
-                </div>
-                <svg class="skill-schem-svg" viewBox="0 0 380 232" fill="none" aria-label="Layer orientation schematic">
-                  <!-- Problem Half -->
-                  <rect x="4" y="6" width="174" height="220" rx="10" class="schem-box bad" />
-                  <text x="16" y="26" class="schem-tag bad">NAIVE · Z-SEAM SNAP</text>
-                  <line x1="28" y1="176" x2="154" y2="176" class="schem-bed" />
-                  <!-- Standing vertical U-clip split across Z layers -->
-                  <path d="M56 176V124H78V176ZM104 176V124H126V176Z" class="schem-part" />
-                  <path d="M54 108V56H80L76 68V108ZM106 108V68L102 56H128V108Z" class="schem-part" />
-                  <!-- Horizontal weak Z seams -->
-                  <path d="M56 158H78M56 141H78M104 158H126M104 141H126M54 88H76M106 88H128" class="schem-z-lines" />
-                  <!-- Crack across Z seam -->
-                  <path d="M46 116L62 111L72 119L84 114M98 114L110 119L120 111L136 116" class="schem-err-line" />
-                  <!-- Outward pull arrows -->
-                  <path d="M48 68H26M32 63L26 68L32 73M134 68H156M150 63L156 68L150 73" class="schem-err-arrow" />
-                  <text x="91" y="210" text-anchor="middle" class="schem-cap">Tension snaps weak Z seams</text>
-
-                  <!-- Arrow -->
-                  <path d="M183 116H196M192 111L197 116L192 121" class="schem-mid-arrow" />
-
-                  <!-- Skill Fix Half -->
-                  <rect x="202" y="6" width="174" height="220" rx="10" class="schem-box ok" />
-                  <text x="214" y="26" class="schem-tag ok">SKILL · FLAT XY LOOPS</text>
-                  <!-- Clip laid flat on XY bed with continuous concentric filament loops -->
-                  <path d="M242 58H270V136H308V58H336V168H242Z" class="schem-part ok" />
-                  <path d="M249 65V160H329V65" class="schem-ok-line" />
-                  <path d="M256 69V152H322V69" class="schem-loop-inner" />
-                  <path d="M262 73V145H316V73" class="schem-loop-inner" />
-                  <!-- Load arrows resisted cleanly -->
-                  <path d="M236 78H216M222 73L216 78L222 83M342 78H362M356 73L362 78L356 83" class="schem-ok-arrow" />
-                  <text x="289" y="210" text-anchor="middle" class="schem-cap ok">Continuous XY perimeter loops</text>
-                </svg>
-              </article>
-
-              <!-- Card 4: Calibrated Fit Clearances -->
-              <article id="sk-card-3" class="skill-card">
-                <div class="skill-card-hdr">
-                  <span class="skill-card-title">04 · Fit Tolerances</span>
-                  <span class="skill-card-badge">0.12–0.20 mm</span>
-                </div>
-                <svg class="skill-schem-svg" viewBox="0 0 380 232" fill="none" aria-label="Fit tolerance schematic">
-                  <!-- Problem Half -->
-                  <rect x="4" y="6" width="174" height="220" rx="10" class="schem-box bad" />
-                  <text x="16" y="26" class="schem-tag bad">NAIVE · 0.00 mm JAM</text>
-                  <!-- Outer guide slot -->
-                  <path d="M24 72H58V148H124V72H158V174H24Z" class="schem-part" />
-                  <!-- Zero-clearance slider overlapping walls -->
-                  <rect x="56" y="56" width="70" height="94" rx="4" class="schem-jam-part" />
-                  <line x1="58" y1="68" x2="58" y2="148" class="schem-err-line thick" />
-                  <line x1="124" y1="68" x2="124" y2="148" class="schem-err-line thick" />
-                  <text x="91" y="108" text-anchor="middle" class="schem-note bad">0.00 mm</text>
-                  <text x="91" y="210" text-anchor="middle" class="schem-cap">Nominal walls fuse &amp; bind</text>
-
-                  <!-- Arrow -->
-                  <path d="M183 116H196M192 111L197 116L192 121" class="schem-mid-arrow" />
-
-                  <!-- Skill Fix Half -->
-                  <rect x="202" y="6" width="174" height="220" rx="10" class="schem-box ok" />
-                  <text x="214" y="26" class="schem-tag ok">SKILL · TUNED CLEARANCE</text>
-                  <!-- Outer guide slot -->
-                  <path d="M222 72H256V150H322V72H356V174H222Z" class="schem-part ok" />
-                  <!-- Calibrated slider with clean 0.20 mm gap -->
-                  <rect x="264" y="56" width="50" height="84" rx="4" class="schem-slider-ok" />
-                  <!-- Highlighted gap channels -->
-                  <line x1="260" y1="70" x2="260" y2="144" class="schem-gap-guide" />
-                  <line x1="318" y1="70" x2="318" y2="144" class="schem-gap-guide" />
-                  <text x="289" y="108" text-anchor="middle" class="schem-note ok">0.20 mm</text>
-                  <path d="M289 68V86M285 74L289 68L293 74" class="schem-ok-arrow" />
-                  <text x="289" y="210" text-anchor="middle" class="schem-cap ok">Smooth sliding &amp; snug fits</text>
-                </svg>
-              </article>
-            </div>
-
-            <!-- Automated Mathematical & Visual Verification Pipeline -->
-            <div class="skill-verify-bar">
-              <div class="skill-verify-hdr">
-                <div class="skill-verify-title-wrap">
-                  <span class="skill-verify-kicker">AUTOMATED VERIFICATION</span>
-                  <code class="skill-verify-cmd">verify_stl_project.mjs</code>
-                </div>
-                <span id="skill-qa-pill" class="skill-qa-pill">WAITING FOR CHECK</span>
-              </div>
-
-              <div class="skill-verify-grid">
-                <div id="sk-chk-0" class="skill-chk-item">
-                  <div class="skill-chk-top">
-                    <svg class="skill-chk-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8">
-                      <polygon points="10,2 18,6.5 18,13.5 10,18 2,13.5 2,6.5" />
-                      <polyline points="2,6.5 10,11 18,6.5" />
-                      <line x1="10" y1="11" x2="10" y2="18" />
-                    </svg>
-                    <span id="sk-st-0" class="skill-chk-state">WAIT</span>
-                  </div>
-                  <strong class="skill-chk-name">2-Manifold Mesh</strong>
-                  <span class="skill-chk-meta">0 open or bad edges</span>
-                </div>
-
-                <div id="sk-chk-1" class="skill-chk-item">
-                  <div class="skill-chk-top">
-                    <svg class="skill-chk-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8">
-                      <rect x="4" y="5" width="12" height="9" rx="1.5" />
-                      <line x1="2" y1="15" x2="18" y2="15" />
-                    </svg>
-                    <span id="sk-st-1" class="skill-chk-state">WAIT</span>
-                  </div>
-                  <strong class="skill-chk-name">Z = 0 Bed Seating</strong>
-                  <span class="skill-chk-meta">100% flat first layer</span>
-                </div>
-
-                <div id="sk-chk-2" class="skill-chk-item">
-                  <div class="skill-chk-top">
-                    <svg class="skill-chk-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8">
-                      <rect x="2.5" y="5.5" width="6.5" height="9" rx="1" />
-                      <rect x="11" y="5.5" width="6.5" height="9" rx="1" />
-                      <line x1="9.8" y1="3.5" x2="9.8" y2="16.5" stroke-dasharray="2 2" />
-                    </svg>
-                    <span id="sk-st-2" class="skill-chk-state">WAIT</span>
-                  </div>
-                  <strong class="skill-chk-name">Swept Collision</strong>
-                  <span class="skill-chk-meta">0 motion overlaps</span>
-                </div>
-
-                <div id="sk-chk-3" class="skill-chk-item">
-                  <div class="skill-chk-top">
-                    <svg class="skill-chk-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8">
-                      <circle cx="10" cy="8" r="3" />
-                      <line x1="10" y1="11" x2="10" y2="16" />
-                      <line x1="4" y1="16.5" x2="16" y2="16.5" />
-                    </svg>
-                    <span id="sk-st-3" class="skill-chk-state">WAIT</span>
-                  </div>
-                  <strong class="skill-chk-name">Stability &amp; Visual QA</strong>
-                  <span class="skill-chk-meta">CoM + frame audit</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
       </div>
     </section>
 
-    <!-- Minimal Bottom Presentation Dots (8 Slides: 0..7) -->
+    <!-- Minimal Bottom Presentation Dots (6 Slides: 0..5) -->
     <div id="deck-dots" class="deck-dots" aria-label="Slide progress">
-      <button type="button" class="deck-dot active" data-slide="0" title="agy-3d-print & Install"></button>
-      <button type="button" class="deck-dot" data-slide="1" title="Why agy-3d-print"></button>
-      <button type="button" class="deck-dot" data-slide="2" title="01 · Describe Your Idea"></button>
-      <button type="button" class="deck-dot" data-slide="3" title="02 · Preview & Measure"></button>
-      <button type="button" class="deck-dot" data-slide="4" title="03 · Scroll Walkthrough"></button>
-      <button type="button" class="deck-dot" data-slide="5" title="04 · 3D Annotate & Iterate"></button>
-      <button type="button" class="deck-dot" data-slide="6" title="05 · Build Plate (.3mf)"></button>
-      <button type="button" class="deck-dot" data-slide="7" title="Built-In Printability Skill & QA"></button>
+      <button type="button" class="deck-dot active" data-slide="0" title="Manual CAD vs Point & Circle AI"></button>
+      <button type="button" class="deck-dot" data-slide="1" title="01 · Describe Your Idea"></button>
+      <button type="button" class="deck-dot" data-slide="2" title="02 · Preview & Measure"></button>
+      <button type="button" class="deck-dot" data-slide="3" title="03 · Scroll Walkthrough"></button>
+      <button type="button" class="deck-dot" data-slide="4" title="04 · 3D Annotate & Recall Views"></button>
+      <button type="button" class="deck-dot" data-slide="5" title="05 · Build Plate (.3mf)"></button>
     </div>
 
     <!-- Simulated Mouse Pointer, Ripples & Scroll-Wheel Indicator -->
@@ -840,6 +486,6 @@
 
   <script src="./sdk-three.js"></script>
   <script src="./demo-models.js"></script>
-  <script src="./deck.js?v=2"></script>
+  <script src="./deck.js?v=4"></script>
 </body>
 </html>
