@@ -1127,6 +1127,20 @@
     }
   }
 
+  function cadClick(x, y) {
+    if (!heroCadWindow) return;
+    const ring = document.createElement('div');
+    ring.className = 'cad-click';
+    ring.style.left = `${x}px`;
+    ring.style.top = `${y}px`;
+    heroCadWindow.appendChild(ring);
+    setTimeout(() => ring.remove(), 450);
+    if (cadCursor) {
+      cadCursor.classList.add('press');
+      setTimeout(() => cadCursor.classList.remove('press'), 120);
+    }
+  }
+
   function setHcadBtnActive(btnId, isErr = false) {
     document.querySelectorAll('.hcad-btn').forEach((b) => b.classList.remove('active', 'err-active'));
     if (btnId) {
@@ -1242,7 +1256,7 @@
       const hexPts = [];
       for (let i = 0; i < 6; i++) {
         const a = (i / 6) * Math.PI * 2;
-        hexPts.push([hx + Math.cos(a) * 6.4, hy + Math.sin(a) * 6.4, zH + 0.18]);
+        hexPts.push([hx + Math.cos(a) * (cadSimState.hexR || 6.4), hy + Math.sin(a) * (cadSimState.hexR || 6.4), zH + 0.18]);
       }
       const nPts = Math.max(2, Math.ceil(cadSimState.hexProg * 6));
       poly(hexPts.slice(0, nPts), cadSimState.hexProg >= 0.98);
@@ -1269,7 +1283,7 @@
         ctx.fillStyle = '#bae6fd';
         ctx.font = '700 10px "JetBrains Mono", monospace';
         ctx.textAlign = 'center';
-        ctx.fillText('5.72 mm', hp.x + 1, hp.y - 17);
+        ctx.fillText(cadSimState.hexDimText || '5.72 mm', hp.x + 1, hp.y - 17);
         ctx.textAlign = 'start';
       }
     }
@@ -1334,7 +1348,7 @@
     // ------------------------------------------------------------------------
     {
       id: 0,
-      duration: 9.6,
+      duration: 11.8,
       setup(ctx) {
         mountRendererTo(intro3dSlot);
         objectsGroup.visible = false;
@@ -1375,13 +1389,18 @@
         cadSimState.sketchPlaneOn = false;
         cadSimState.hexProg = 0;
         cadSimState.showHexDim = false;
+        cadSimState.hexR = 6.4;
+        cadSimState.hexDimText = '5.72 mm';
         cadSimState.bossProg = 0;
         cadSimState.rebuildErr = false;
         cadSimState.errPulse = 0;
+        cadViewportWrap.style.transform = '';
+        heroCadWindow.querySelectorAll('.cad-click').forEach((el) => el.remove());
 
         heroCadClock.textContent = '0:00';
         heroCadClock.classList.remove('bad');
         cadErrorBanner.classList.add('hidden');
+        cadErrorBanner.classList.remove('shake');
         setHcadBtnActive(null);
 
         const vp = getElCenterInCadWin(cadViewportWrap);
@@ -1396,9 +1415,10 @@
         const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
         const moveCad = (a, b, u) => setCadCursor(lerp(a.x, b.x, u), lerp(a.y, b.y, u), null);
 
-        // ---------------- LEFT: MANUAL CAD EDIT -> REBUILD FAILS ----------------
-        const cadSecs = t < 6.4 ? (t / 6.4) * 2300 : 2300 + Math.min(t - 6.4, 3.2) * 60;
-        heroCadClock.textContent = fmt(cadSecs);
+        // ---------------- LEFT: MANUAL CAD — 3 FAILED REBUILDS -> RAGE SHAKE -> FROZEN CLOCK ----------------
+        const T_FREEZE = 11.6;
+        const tc = Math.min(t, T_FREEZE);
+        heroCadClock.textContent = fmt(3160 * Math.pow(tc / T_FREEZE, 1.25));
 
         const btnSketch = getElCenterInCadWin($('hcad-sketch'));
         const btnDim = getElCenterInCadWin($('hcad-dim'));
@@ -1406,51 +1426,149 @@
         const btnRebuild = getElCenterInCadWin($('hcad-rebuild'));
         const hexAt = (u) => {
           const ang = u * Math.PI * 2;
-          return cadIsoToCadWin(-29 + Math.cos(ang) * 6.4, Math.sin(ang) * 6.4, 8.5);
+          const r = cadSimState.hexR;
+          return cadIsoToCadWin(-29 + Math.cos(ang) * r, Math.sin(ang) * r, 8.5);
+        };
+        const bossAt = (u) => cadIsoToCadWin(lerp(12, 33, u), 4.5, 8.5);
+
+        // Human-like curved cursor paths with ease-in-out
+        const curve = (a, b, u, bend) => {
+          const e = smooth01(u);
+          const dx = b.x - a.x, dy = b.y - a.y;
+          const len = Math.hypot(dx, dy) || 1;
+          const off = Math.sin(Math.PI * e) * bend * Math.min(1, len / 220);
+          return { x: lerp(a.x, b.x, e) - (dy / len) * off, y: lerp(a.y, b.y, e) + (dx / len) * off };
+        };
+        const go = (a, b, t0, t1, bend = 24) => {
+          if (t >= t0 && t < t1) {
+            const p = curve(a, b, (t - t0) / (t1 - t0), bend);
+            setCadCursor(p.x, p.y, null);
+          }
+        };
+        const hold = (p, t0, t1) => {
+          if (t >= t0 && t < t1) {
+            const j = 1.2;
+            setCadCursor(p.x + Math.sin(t * 7.3) * j, p.y + Math.cos(t * 5.9) * j, null);
+          }
+        };
+        const at = (key, t0, fn) => {
+          if (t >= t0 && !f[key]) { f[key] = true; fn(); }
+        };
+        const fail = () => {
+          cadClick(btnRebuild.x, btnRebuild.y);
+          setHcadBtnActive('hcad-rebuild', true);
+          cadSimState.rebuildErr = true;
+          ctx.failT = t;
+          cadErrorBanner.classList.remove('hidden');
+          cadErrorBanner.classList.remove('shake');
+          void cadErrorBanner.offsetWidth;
+          cadErrorBanner.classList.add('shake');
+          heroCadClock.classList.add('bad');
+        };
+        const clearFail = () => {
+          cadSimState.rebuildErr = false;
+          cadErrorBanner.classList.add('hidden');
         };
 
-        if (t < 0.8) moveCad(ctx.cStart, btnSketch, easeOutCubic(t / 0.75));
-        if (t >= 0.8 && !f.cSk) {
-          f.cSk = true;
+        // Attempt 1: sketch hex -> dimension -> extrude boss -> rebuild FAILS
+        go(ctx.cStart, btnSketch, 0, 0.7, 40);
+        at('a1sk', 0.72, () => {
+          cadClick(btnSketch.x, btnSketch.y);
           setHcadBtnActive('hcad-sketch');
           cadSimState.sketchPlaneOn = true;
-        }
-        if (t >= 0.8 && t < 1.1) moveCad(btnSketch, hexAt(0), easeOutCubic((t - 0.8) / 0.3));
-        if (t >= 1.1 && t < 3.0) {
-          const u = clamp((t - 1.1) / 1.85, 0, 1);
+        });
+        go(btnSketch, hexAt(0), 0.82, 1.15, 30);
+        if (t >= 1.15 && t < 2.95) {
+          const seg = (t - 1.15) / 1.8 * 6;
+          const k = Math.min(5, Math.floor(seg));
+          const ue = smooth01(Math.min(1, (seg - k) * 1.4));
+          const u = (k + ue) / 6;
           cadSimState.hexProg = u;
           const p = hexAt(u);
           setCadCursor(p.x, p.y, null);
+          if (f.lastV !== k) {
+            f.lastV = k;
+            cadClick(p.x, p.y);
+          }
         }
-        if (t >= 3.0 && t < 3.5) moveCad(hexAt(1), btnDim, easeOutCubic((t - 3.0) / 0.5));
-        if (t >= 3.5 && !f.cDim) {
-          f.cDim = true;
-          cadSimState.hexProg = 1;
-          cadSimState.showHexDim = true;
+        at('a1hexDone', 2.95, () => { cadSimState.hexProg = 1; });
+        go(hexAt(1), btnDim, 3.0, 3.4, 30);
+        at('a1dim', 3.42, () => {
+          cadClick(btnDim.x, btnDim.y);
           setHcadBtnActive('hcad-dim');
-        }
-        const bossAt = (u) => cadIsoToCadWin(lerp(12, 33, u), 4.5, 8.5);
-        if (t >= 3.5 && t < 3.9) moveCad(btnDim, btnExt, easeOutCubic((t - 3.5) / 0.4));
-        if (t >= 3.9 && !f.cExt) {
-          f.cExt = true;
+          cadSimState.showHexDim = true;
+        });
+        go(btnDim, btnExt, 3.5, 3.8, 12);
+        at('a1ext', 3.82, () => {
+          cadClick(btnExt.x, btnExt.y);
           setHcadBtnActive('hcad-ext');
-        }
-        if (t >= 3.9 && t < 4.2) moveCad(btnExt, bossAt(0), easeOutCubic((t - 3.9) / 0.3));
-        if (t >= 4.2 && t < 5.6) {
-          const u = clamp((t - 4.2) / 1.35, 0, 1);
+        });
+        go(btnExt, bossAt(0), 3.9, 4.2, 26);
+        at('a1bossDown', 4.2, () => cadClick(bossAt(0).x, bossAt(0).y));
+        if (t >= 4.2 && t < 5.4) {
+          const u = smooth01((t - 4.2) / 1.2);
           cadSimState.bossProg = u;
           const p = bossAt(u);
           setCadCursor(p.x, p.y, null);
         }
-        if (t >= 5.6 && t < 6.4) moveCad(bossAt(1), btnRebuild, easeOutCubic((t - 5.6) / 0.75));
-        if (t >= 6.4 && !f.cCrash) {
-          f.cCrash = true;
-          setHcadBtnActive('hcad-rebuild', true);
-          cadSimState.rebuildErr = true;
-          cadErrorBanner.classList.remove('hidden');
-          heroCadClock.classList.add('bad');
+        go(bossAt(1), btnRebuild, 5.5, 6.05, 34);
+        at('a1fail', 6.1, fail);
+
+        // Attempt 2: stare, then nudge the hex size and retry -> FAILS
+        hold(btnRebuild, 6.1, 6.6);
+        go(btnRebuild, hexAt(0), 6.6, 7.0, 36);
+        at('a2grab', 7.0, () => {
+          cadClick(hexAt(0).x, hexAt(0).y);
+          clearFail();
+          setHcadBtnActive('hcad-sketch');
+        });
+        if (t >= 7.0 && t < 7.6) {
+          const u = smooth01((t - 7.0) / 0.6);
+          cadSimState.hexR = lerp(6.4, 7.1, u);
+          cadSimState.hexDimText = u > 0.5 ? '5.80 mm' : '5.72 mm';
+          const p = hexAt(0);
+          setCadCursor(p.x, p.y, null);
         }
-        if (t >= 6.4) cadSimState.errPulse = t - 6.4;
+        go(hexAt(0), btnRebuild, 7.7, 8.15, 30);
+        at('a2fail', 8.2, fail);
+
+        // Attempt 3: redo the boss extrude faster, retry -> FAILS again
+        hold(btnRebuild, 8.2, 8.5);
+        go(btnRebuild, btnExt, 8.5, 8.8, 14);
+        at('a3ext', 8.82, () => {
+          cadClick(btnExt.x, btnExt.y);
+          clearFail();
+          setHcadBtnActive('hcad-ext');
+          cadSimState.bossProg = 0;
+        });
+        go(btnExt, bossAt(0), 8.88, 9.1, 20);
+        if (t >= 9.1 && t < 9.6) {
+          const u = smooth01((t - 9.1) / 0.5);
+          cadSimState.bossProg = u;
+          const p = bossAt(u);
+          setCadCursor(p.x, p.y, null);
+        }
+        go(bossAt(1), btnRebuild, 9.62, 9.95, 22);
+        at('a3fail', 10.0, fail);
+
+        // Rage: violently shake the mouse, then freeze
+        if (t >= 10.15 && t < 11.55) {
+          const u = (t - 10.15) / 1.4;
+          const env = Math.sin(Math.PI * Math.min(1, u)) * (0.6 + 0.4 * Math.sin(u * 9));
+          const cx = btnRebuild.x - 40, cy = btnRebuild.y - 110;
+          setCadCursor(
+            cx + Math.sin(t * 58) * 46 * env + Math.sin(t * 13) * 14,
+            cy + Math.cos(t * 47) * 26 * env + Math.cos(t * 9) * 10,
+            null
+          );
+          cadViewportWrap.style.transform = `translate(${(Math.sin(t * 61) * 2.2 * env).toFixed(2)}px, ${(Math.cos(t * 53) * 1.6 * env).toFixed(2)}px)`;
+        }
+        at('rageEnd', 11.55, () => {
+          cadViewportWrap.style.transform = '';
+          setCadCursor(btnRebuild.x - 40, btnRebuild.y - 110, null);
+        });
+
+        if (cadSimState.rebuildErr) cadSimState.errPulse = t - (ctx.failT || t);
         renderCadWorkbench();
 
         // ---------------- RIGHT: DOUBLE-CLICK & CIRCLE -> AI REBUILDS ----------------
@@ -2537,6 +2655,11 @@
           simCursor.classList.add('hidden');
           setCursorBadge(null);
         }
+      } else if (slideElapsed >= sl.duration + 5) {
+        // Hold the final frame for 5s, then loop (CTA stays unlocked)
+        slideElapsed = 0;
+        slideCtx = {};
+        sl.setup(slideCtx);
       }
     } else if (simActive) {
       slideElapsed += dt;
