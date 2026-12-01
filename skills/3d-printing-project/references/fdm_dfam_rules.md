@@ -155,17 +155,42 @@ At a `0.20 mm` layer height, an upward-facing surface inclined at a shallow angl
 
 ---
 
-## 5. Clearances, Twist-Lock Detents, Wall Multiples & Fasteners (`公差、旋转卡点、壁厚与五金`)
+## 5. Material-Aware Clearances, Twist-Lock Detents, Wall Multiples & Fasteners (`按材料与功能定制装配公差、旋转卡点与五金`)
 
-Always distinguish **per-side radial gap** from **diametral difference** (`ΔD = 2 × gap`). On modern CoreXY printers (Bambu Lab, Prusa MK4S, Voron) with low-shrinkage PLA/PETG, `0.25+ mm/side` on a stationary lid or bezel feels noticeably loose and rattles:
+Always distinguish **per-side radial gap** from **diametral difference** (`ΔD = 2 × gap`). Legacy FDM charts from uncalibrated 2018 printers (`0.25–0.40 mm/side`) are **too loose** on modern Input-Shaper / CoreXY printers (Bambu Lab, Prusa MK4S/CORE One, Voron, K1/K2) — `0.25 mm/side` (`0.50 mm` total play) makes lids rattle and linear sliders cock sideways.
 
-| Joint / Fit Type | Per-Side Gap (`mm`) | Diametral `ΔD` (`mm`) | Typical Use Case |
+Always define clearances as **named parametric constants** at the top of your CAD script (`CLEAR_PRESS`, `CLEAR_SNUG`, `CLEAR_SLIDE`, `CLEAR_PIP`, `SHRINK_SCALE`) and select values by **both functional joint type and filament material** (`0.4 mm` nozzle baseline):
+
+### 5.1 Baseline Functional Clearances (`PLA` on Calibrated `0.4 mm` Nozzle)
+
+| Joint / Fit Type | Per-Side Gap (`mm`) | Diametral `ΔD` (`mm`) | Functional Requirement & Design Intent |
 | :--- | :--- | :--- | :--- |
-| **Press / Interference** | `0.00 – 0.05` | `0.00 – 0.10` | Permanent press-fit dowels, bearings |
-| **Precision Snug / Twist-Lock Pilot** | **`0.10 – 0.12`** | **`0.20 – 0.24`** | Stationary lids, bayonet pilots, snap bezels, alignment collars (PLA/PETG) |
-| **Smooth Linear Sliding / Pin** | `0.18 – 0.25` | `0.36 – 0.50` | Sliding jaws, drawers, quick-release locking pins |
-| **Loose / Print-in-Place Hinge** | `0.30 – 0.40` | `0.60 – 0.80` | Captive hinges, free-spinning rollers, high-shrinkage ABS/ASA |
-| **Stacked Print-in-Place Z Gap** | `>= 0.30` | — | Captive print-in-place Z separation (do **not** use `0.7+ mm` flat Z gaps in twist-locks!) |
+| **Press / Interference Fit** | **`0.04 – 0.07`** | `0.08 – 0.14` | Permanent dowels, bearings, knurled inserts (`0.00 mm` risks splitting thin bosses) |
+| **Precision Snug / Stationary** | **`0.08 – 0.12`** | `0.16 – 0.24` | Zero-rattle lids, bayonet pilots, snap bezels, locating pins (`0.08–0.10` for `<20 mm`, `0.10–0.12` for `>40 mm`) |
+| **Precision Guided Sliding** | **`0.12 – 0.16`** | `0.24 – 0.32` | Dovetails, drawers, linear rail carriages, guided jaws — smooth travel without sideways wobble |
+| **Free-Running Pin / Sleeve** | **`0.16 – 0.20`** | `0.32 – 0.40` | Quick-release locking pins, drop-in spools, long-travel unguided shafts |
+| **Print-in-Place (PiP) Radial** | **`0.20 – 0.25`** | `0.40 – 0.50` | Captive hinges, articulated links, planetary gears (`<0.05 mm` fuses via slicer gap-closing!) |
+| **Stacked Print-in-Place Z Gap** | **`0.20 – 0.28`** | — | `1–1.4` layers Z separation on bridged PiP interfaces (never leave `0.6+ mm` flat Z gaps in twist-locks!) |
+
+### 5.2 Material-Specific Per-Side Clearance Matrix (`mm/side`, `0.4 mm` Nozzle)
+
+Different polymers differ sharply in thermal shrinkage, surface stiction, stringing across micro-gaps, and elastic modulus. Adjust clearances whenever the user specifies a target filament (or when tuning CAD for `.3mf` export):
+
+| Material | Shrinkage | Press Fit | Snug / Lid | Guided Slide | Print-in-Place | Key Material Physics & Compensation Rule |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **`PLA / PLA+ / Matte`** | `0.2–0.4%` | `0.04–0.07` | `0.08–0.12` | `0.12–0.16` | `0.20–0.25` | Rigid, crisp bridging, low ooze; avoid sustained static flex (PLA creeps under constant load) |
+| **`PETG / PETG-HF`** | `0.3–0.5%` | `0.05–0.08` | `0.10–0.14` | `0.16–0.20` | `0.25–0.30` | Slight flex, higher PETG-on-PETG sliding stiction & stringing across `<0.22 mm` PiP gaps |
+| **`ABS / ASA`** | **`0.7–1.1%`** | `0.06–0.10` | `0.12–0.16` | `0.16–0.22` | `0.25–0.32` | **High thermal shrink!** Compensate global scale (`+0.6%–0.8%` or slicer shrinkage `99.2%–99.4%`) when mating with metal/COTS hardware `>40 mm` |
+| **`PA-CF / PETG-CF / PPA-CF`** | `0.1–0.3%` | `0.05–0.08` | `0.09–0.13` | `0.15–0.20` | `0.25–0.30` | **Zero elastic give** + abrasive matte skin: `<0.03 mm` cracks bosses, while `>0.16 mm` snug fits rattle audibly |
+| **`PC` (Polycarbonate)** | `0.6–0.8%` | `0.06–0.10` | `0.12–0.16` | `0.18–0.24` | `0.28–0.35` | Very stiff + high chamber shrink; apply global shrinkage compensation on COTS hole pitches |
+| **`PA6 / PA12` (Unfilled Nylon)** | `0.8–1.5%` | `0.05–0.09` | `0.12–0.18` | `0.18–0.25` | `0.28–0.35` | Self-lubricating low friction, high mold shrink + `0.2–0.5%` post-print moisture absorption swell |
+| **`TPU 95A / 90A` (Flexible)** | `0.2–0.5%` | **`-0.35 to -0.15`** | `-0.10 to +0.05` | `0.30–0.45`* | `0.35–0.45` | **Negative clearance (interference)** required for sleeves/grips/tires to stretch and hold! (*Avoid TPU-on-TPU sliding) |
+
+### 5.3 Feature-Size, Nozzle & Seam Modifiers (`按实际几何尺寸微调`)
+- **Small vertical internal bores (`Ø < 8 mm`)**: Polygon chordal sag and cooling perimeter tension pull small vertical holes inward by `~0.04–0.08 mm` radially. Add **`+0.04 mm/side`** extra relief (or use slicer `xy_hole_compensation`) when mating rigid metal pins, magnets, or dowels.
+- **Long engagement (`L > 35 mm`) or large rings (`Ø > 80 mm`)**: Add **`+0.02 to +0.04 mm/side`** on snug/sliding joints to absorb minor thermal bow or out-of-roundness.
+- **Larger nozzles (`0.6 mm` / `0.8 mm`)**: Add **`+0.03 to +0.06 mm/side`** to account for wider extrusion beads and larger seam bulges.
+- **Z-Seam Relief Slot**: An unhidden Z-seam adds a `0.05–0.10 mm` ridge inside cylindrical bores. Add a tiny longitudinal relief groove (`0.8 mm` wide × `0.35 mm` deep) inside tight sliding bores or align seams on non-mating exterior corners.
 
 - **Twist-Lock / Bayonet Joint Standard (`旋转卡扣零晃动 + 防蠕变三要素`)**:
   Never leave a flat `0.6–0.9 mm` axial Z gap or rely on static plastic squeeze (PLA creeps under sustained load and goes loose):

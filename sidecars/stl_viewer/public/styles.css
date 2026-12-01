@@ -1527,10 +1527,9 @@ select:focus-visible {
 }
 
 .plate-text-input,
-.bed-dim-input,
-.part-mat-select {
-  min-height: 30px;
-  padding: 4px 9px;
+.plate-notes-input {
+  min-height: 32px;
+  padding: 5px 10px;
   border-radius: var(--r-md);
   border: 1px solid var(--ag-card-border);
   background: var(--ag-fill);
@@ -1539,39 +1538,35 @@ select:focus-visible {
   font-size: var(--fs-sm);
   outline: none;
   user-select: text;
+  transition: border-color 0.14s ease, background 0.14s ease;
 }
 
 .plate-text-input {
-  flex: 1 1 150px;
+  width: 100%;
+  height: 34px;
+  flex: 0 0 auto;
   min-width: 120px;
 }
 
 .mat-custom-input {
-  flex: 0 1 92px;
-  min-width: 78px;
+  width: auto;
+  flex: 1 1 118px;
+  min-width: 96px;
+}
+
+.plate-notes-input {
+  width: 100%;
+  min-height: 68px;
+  max-height: 150px;
+  padding: 7px 10px;
+  line-height: 1.45;
+  resize: vertical;
 }
 
 .plate-text-input:focus,
-.bed-dim-input:focus,
-.part-mat-select:focus {
+.plate-notes-input:focus {
   border-color: var(--ag-primary);
   background: var(--ag-card);
-}
-
-.bed-dims-inputs {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--ag-fg-muted);
-  font-size: var(--fs-xs);
-}
-
-.bed-dim-input {
-  width: 56px;
-  padding: 4px 6px;
-  font-family: var(--ag-mono);
-  font-size: var(--fs-xs);
-  text-align: center;
 }
 
 .plate-parts-label-row {
@@ -1580,87 +1575,10 @@ select:focus-visible {
   justify-content: space-between;
 }
 
-.setup-parts-summary {
+.setup-optional-tag {
   font-family: var(--ag-mono);
   font-size: var(--fs-2xs);
   color: var(--ag-fg-muted);
-}
-
-.plate-setup-parts {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  max-height: 156px;
-  overflow-y: auto;
-  padding: 5px;
-  border-radius: var(--r-md);
-  background: var(--ag-fill);
-  border: 1px solid var(--ag-border);
-}
-
-.setup-part-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 30px;
-  padding: 3px 6px;
-  border-radius: var(--r-sm);
-  background: color-mix(in srgb, var(--ag-card) 72%, transparent);
-  border: 1px solid var(--ag-border);
-}
-
-.setup-part-name {
-  flex: 1 1 auto;
-  min-width: 0;
-  font-size: var(--fs-sm);
-  font-weight: 550;
-  color: var(--ag-fg);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.part-mat-select {
-  min-height: 24px;
-  padding: 2px 6px;
-  font-size: var(--fs-xs);
-  cursor: pointer;
-}
-
-.qty-stepper {
-  display: inline-flex;
-  align-items: center;
-  border-radius: var(--r-sm);
-  border: 1px solid var(--ag-card-border);
-  background: var(--ag-card);
-  overflow: hidden;
-  flex-shrink: 0;
-}
-
-.qty-btn {
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--ag-fg);
-  font-size: var(--fs-sm);
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.qty-btn:hover {
-  background: var(--ag-hover);
-  color: var(--ag-primary);
-}
-
-.qty-val {
-  min-width: 24px;
-  text-align: center;
-  font-family: var(--ag-mono);
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  color: var(--ag-fg);
 }
 
 .plate-setup-footer {

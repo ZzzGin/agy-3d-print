@@ -33,8 +33,8 @@ git clone https://github.com/ZzzGin/agy-3d-print.git ~/.gemini/config/plugins/an
 - **Objects & Precision Measure**: Browse individual parts in the Object List, inspect `Z = 0` undersides, and measure exact millimeter lengths.
 - **Scroll-Wheel Walkthrough**: Roll your mouse wheel to watch parts assemble and test moving mechanisms via `3d-output/project.html`.
 - **3D Annotate & Recall Views**: Double-click to pin, Shift-drag to circle flaws, click any note to recall its saved camera angle, and let AI hot-reload CAD upgrades.
-- **Multi-Object `.3mf` Build Plate**: Pack all parts onto a calibrated bed with filament estimates and open the `.3mf` file straight in your slicer.
-- **Built-In Printability Skill &amp; Verification**: Automatically applies FDM geometry rules (`<= 45°` support-free overhangs, teardrop bores, anti-warping bottom chamfers &amp; relief grooves, XY layer strength, tuned clearances) and runs manifold, `Z = 0`, swept-collision, and stability checks.
+- **Brand-Aware `.3mf` Build Plate**: Enter your printer and filament—queries exact hardware specs, tunes material clearances, and exports a brand-ready `.3mf` (`Bambu Studio`, `OrcaSlicer`, `PrusaSlicer`, `Creality Print`).
+- **Built-In Printability &amp; Slicer Export Skills**: Automatically applies FDM geometry rules (`<= 45°` support-free overhangs, teardrop bores, anti-warping bottom chamfers &amp; relief grooves, XY layer strength, material-specific clearances) and runs manifold, `Z = 0`, swept-collision, and stability checks.
 
 <table>
   <tr>
@@ -68,7 +68,7 @@ node example/generate_example_project.mjs
 # Manifold, Z=0 seating, overhang & swept-path collision check
 node skills/3d-printing-project/scripts/verify_stl_project.mjs <project>/3d-output
 
-# Auto-pack STLs into a multi-plate .3mf archive
-node skills/3d-printing-project/scripts/pack_3mf_plate.mjs <project>/3d-output --bed 256x256x256 --material PLA
+# Auto-pack STLs into a brand-tailored multi-plate .3mf archive
+node skills/3mf-slicer-export/scripts/pack_3mf_plate.mjs <project>/3d-output --printer "Bambu Lab P1S" --material PETG
 ```
 </details>

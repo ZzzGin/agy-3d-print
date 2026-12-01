@@ -65,11 +65,13 @@ against these core FDM invariants:
    **`>= 30°–45°` bevels/chamfers/sculpted walls**, keep top edge fillets small
    (`R <= 1.5 mm`), and print functional shallow wedges (`2°–20°`) on their side
    so the ramp profile lies smoothly in **XY**.
-5. **Mating Clearances & Zero-Rattle Twist/Snap Locks (`精密公差与防松脱卡点`)**:
-   - Press fit: `0.00–0.05 mm` per side (`ΔD = 0.0–0.1 mm`)
-   - Precision snug / stationary lid / bayonet pilot (CoreXY PLA/PETG): **`0.10–0.12 mm` per side (`ΔD = 0.20–0.24 mm`)**—avoid `0.25+ mm`/side on stationary lids, which rattles!
-   - Smooth linear sliding / removable pin: `0.18–0.25 mm` per side (`ΔD = 0.36–0.50 mm`)
-   - Print-in-place hinge: `0.30–0.40 mm` per side (`ΔD = 0.60–0.80 mm`)
+5. **Material-Aware Clearances & Zero-Rattle Twist/Snap Locks (`按材料与功能设计精密公差与防松脱卡点`)**:
+   - Legacy `0.25–0.40 mm/side` clearances are **too loose** on modern CoreXY / Input-Shaper printers! Always expose clearances as **named CAD parameters** (`CLEAR_PRESS`, `CLEAR_SNUG`, `CLEAR_SLIDE`, `CLEAR_PIP`, `SHRINK_SCALE`) and pick values for the target filament + joint function from [references/fdm_dfam_rules.md](references/fdm_dfam_rules.md) (`0.4 mm` nozzle baseline below):
+     - **Press fit**: `0.04–0.07 mm/side` (`PLA`), `0.05–0.08 mm/side` (`PETG/CF`), `0.06–0.10 mm/side` (`ABS/ASA/PC`), **`-0.35 to -0.15 mm/side` negative interference** for `TPU` elastic sleeves/grips (`0.00 mm` on rigid plastics risks splitting bosses).
+     - **Precision snug / stationary lid / bayonet pilot**: **`0.08–0.12 mm/side`** (`PLA`), **`0.10–0.14 mm/side`** (`PETG`), **`0.12–0.16 mm/side`** (`ABS/ASA`) — crisp zero-rattle fit.
+     - **Precision guided linear sliding (dovetails, drawers, rail jaws)**: **`0.12–0.16 mm/side`** (`PLA`), **`0.16–0.20 mm/side`** (`PETG`), **`0.16–0.22 mm/side`** (`ABS/ASA`) — smooth travel without sideways cocking; use `0.16–0.20 mm/side` (`PLA`) for unguided quick-release pins.
+     - **Print-in-place (PiP) hinge / gear**: **`0.20–0.25 mm/side`** (`PLA`), **`0.25–0.30 mm/side`** (`PETG/ABS/ASA/CF`) — breaks free cleanly without sloppy `0.6–0.8 mm` wobble (`Z` PiP gap `0.20–0.28 mm`).
+     - **High-shrinkage & small-bore modifiers**: For `ABS/ASA/PC/PA` mating with real COTS hardware (`>40 mm`), account for `0.6%–1.0%` thermal shrinkage; add `+0.04 mm/side` on small vertical bores (`Ø < 8 mm`) and `+0.03–0.05 mm/side` for `0.6 mm` nozzles.
    - For **twist-lock / bayonet joints**, never leave a flat `0.7+ mm` Z gap: combine a **progressive axial cam-wedge** (`0.30 -> 0.08 mm`), an **XY-hoop over-center click-detent bead + unstressed rest pocket** (zero static creep in PLA), and a rotational hard stop.
 6. **Crease-Aligned Smooth Meshing (`防折线且防卡顿网格预算`)**:
    - Slicers cut `.stl` triangles literally without smoothing polylines: keep curved sweeps within **`<= 0.02–0.04 mm` chordal sag** and **`<= 1.5°–2.0°` tangent step**, track constant rib phase (`psi = theta + twist`) along helical fins, and place vertices directly on rib creases (`<= 25,000` tris/part, `<= 45,000` tris total) instead of uniform over-subdivision.
@@ -179,68 +181,40 @@ Once verification passes, include one clickable `sidecar://` pill in your reply:
 
 - Do **not** generate `3d-output/project.3mf` upfront during initial design unless
   the user explicitly asks—when the user enters the **Print Plate** tab for the
-  first time, they will select their printer model, bed size, filament material,
-  and part copy counts and click **Generate 3MF Build Plate** to hand off to you.
+  first time, they simply enter their **Printer**, **Filament Material**, and any
+  optional **Additional Notes**, then click **Generate 3MF Build Plate** to hand off
+  to you.
 
 ---
 
-## Generating & Updating `3d-output/project.3mf` (Print Plate Tab)
+## Generating & Updating `3d-output/project.3mf` (Delegate to `3mf-slicer-export` Skill)
 
-When the user requests a `.3mf` build plate (either from the **Print Plate** tab
-setup form or in chat), use [scripts/pack_3mf_plate.mjs](scripts/pack_3mf_plate.mjs)
-to generate a standard multi-plate `.3mf` archive with embedded filament
-usage estimates (`Metadata/antigravity_plates.json` + `Metadata/model_settings.config`):
+Whenever the user requests a `.3mf` build plate (from the **Print Plate** tab setup
+card or directly in chat), **read and follow the `3mf-slicer-export` skill**
+([../3mf-slicer-export/SKILL.md](../3mf-slicer-export/SKILL.md)):
 
-```bash
-node <skill-dir>/scripts/pack_3mf_plate.mjs <project-root>/3d-output \
-  --printer "Bambu Lab P1S" \
-  --bed 256x256x256 \
-  --material PETG \
-  --infill 20 \
-  --walls 3
-```
-
-For per-part copy counts (`qty`), multi-material plate splitting, structural
-infill overrides (e.g., `40%` infill / `4` walls on load-bearing pins), or
-explicit `(plate, x, y, rotZ)` placements requested via 3D plate annotations,
-pass `--spec <scratch-dir>/plate_spec.json`:
-
-```json
-{
-  "printer": "Bambu Lab P1S",
-  "bed": [256, 256, 256],
-  "material": "PETG",
-  "infill": 20,
-  "walls": 3,
-  "gap": 8,
-  "margin": 8,
-  "parts": {
-    "01_desk_clamp_frame.stl": { "qty": 1, "material": "PETG", "infill": 25, "walls": 3 },
-    "02_sliding_keeper_jaw.stl": { "qty": 1, "material": "PETG", "infill": 25 },
-    "03_locking_t_pin.stl": { "qty": 2, "material": "PETG", "infill": 40, "walls": 4 }
-  }
-}
-```
-
-- Every item in `placements` (optional array `[{ "plate": 1, "x": 128, "y": 128, "rotZ": 90 }]`
-  on a part entry) uses bed coordinates `(0..bedW, 0..bedD)` mm.
-- Once `<project-root>/3d-output/project.3mf` is written, the **Print Plate** tab
-  auto-reloads live to render all plates and per-plate / per-object filament
-  grams & meters, and surface `[Open Print Plate](sidecar://antigravity-3d-print/stl_viewer/?project=/absolute/path/to/<project-root>/3d-output&tab=plate)`.
-- **Iterative Partial-Reprint Compensation (`局部重打省料补偿`)**: When the user has
-  already printed a heavy part (e.g., a `150+ g` body) and wants to tighten/loosen
-  fit or refine a mating cover/insert, proactively offer to keep the printed part's
-  interface dimensions unchanged, compensate tolerances on the smaller mating
-  part(s), and place **only the parts needing reprint on Plate 1** (archiving
-  already-printed parts on Plate 2).
-- **Slicer `.3mf` Overwrite & Custom Profile Safety (`防切片软件旧窗口覆盖`)**:
-  - Before overwriting an existing `.3mf`, check whether it was saved by Bambu
-    Studio / OrcaSlicer (`3D/Objects/*.model` + custom extruder/plate settings in
-    `Metadata/model_settings.config`). If the user customized colors/extruders in
-    their slicer, either sync updated mesh geometry directly into their slicer
-    `.3mf` alongside `3d-output/project.3mf` or preserve their plate assignments,
-    and remind them to close any stale open slicer window (**Don't Save**) before
-    opening the updated `.3mf` so the old window doesn't overwrite new meshes.
+1. **Query & Verify Printer Specs**: Look up exact build volume (`W × D × H` +
+   keep-out margins), kinematics (`CoreXY` vs. `Bed-Slinger` Y-axis orientation),
+   enclosure capability, nozzle diameter, and native brand slicer (`Bambu Studio`,
+   `OrcaSlicer`, `PrusaSlicer`, `Creality Print`, `Cura`)—searching official docs
+   via `search_web` whenever a printer model or special constraint is unfamiliar.
+2. **Evaluate Material Clearances & Machine/Design Specializations — Confirm First!**:
+   Check whether the target **material** calls for redesigning CAD mating clearances
+   (e.g., `PETG` anti-stiction slide relief, `ABS/ASA` thermal shrinkage, `TPU`
+   negative interference, `PA-CF` zero-flex fit, `0.6 mm` nozzle offset), or whether
+   the **printer / part geometry** calls for specialized `.3mf` settings (e.g.,
+   bed-slinger Y-axis alignment, outer brim on warp-prone/slender parts, load-bearing
+   part wall/infill reinforcement, XY hole/contour compensation, multi-plate split).
+   **Always confirm with the user first** before modifying CAD geometry or applying
+   machine/design-specific specialized settings (unless already explicitly requested
+   in the user's notes).
+3. **Brand-Specific `.3mf` Packaging**: Once confirmed (or immediately if only
+   standard baseline packing is needed), run [scripts/pack_3mf_plate.mjs](scripts/pack_3mf_plate.mjs)
+   with `--brand <auto|bambu|orca|prusa|creality|cura|generic>` (or `--spec <spec.json>`)
+   to write brand-native object/plate process metadata (`Metadata/model_settings.config`
+   for Bambu/Orca/Creality, `Metadata/Slic3r_PE_model.config` for PrusaSlicer, plus
+   `Metadata/antigravity_plates.json` for live Print Plate preview) and surface
+   `[Open Print Plate](sidecar://antigravity-3d-print/stl_viewer/?project=/absolute/path/to/<project-root>/3d-output&tab=plate)`.
 
 ---
 

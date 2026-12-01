@@ -77,60 +77,35 @@
             </div>
             <button id="btn-plate-setup-cancel" class="comment-del hidden" type="button" title="Back to current plate" aria-label="Close setup">×</button>
           </div>
-          <p class="plate-setup-desc">Choose your printer model and filament material — Antigravity will orient, pack across plates if needed, and build a slicer-ready <code>project.3mf</code>.</p>
+          <p class="plate-setup-desc">Select your printer and filament — Antigravity will look up printer specs, check assembly tolerances for your material, and configure a brand-ready <code>project.3mf</code>.</p>
 
           <div class="plate-field-group">
-            <label class="menu-label" for="inp-printer-name">Printer Model &amp; Bed Size (mm)</label>
-            <div id="printer-presets" class="preset-chips" role="group" aria-label="Printer presets">
-              <button type="button" class="preset-chip active" data-printer="Bambu Lab P1S" data-bed="256,256,256">Bambu P1S / X1C · 256³</button>
-              <button type="button" class="preset-chip" data-printer="Bambu Lab A1 mini" data-bed="180,180,180">A1 mini · 180³</button>
-              <button type="button" class="preset-chip" data-printer="Bambu Lab H2D" data-bed="350,320,325">H2D · 350×320</button>
-              <button type="button" class="preset-chip" data-printer="Prusa MK4S" data-bed="250,210,220">Prusa MK4S · 250×210</button>
-              <button type="button" class="preset-chip" data-printer="Voron 2.4 350" data-bed="350,350,350">Voron · 350³</button>
-            </div>
-            <div class="printer-inputs-row">
-              <input id="inp-printer-name" class="plate-text-input" type="text" value="Bambu Lab P1S" placeholder="Printer model…">
-              <div class="bed-dims-inputs" title="Build volume W × D × H (mm)">
-                <input id="inp-bed-w" class="bed-dim-input" type="number" min="80" max="1000" value="256" aria-label="Bed width mm">
-                <span>×</span>
-                <input id="inp-bed-d" class="bed-dim-input" type="number" min="80" max="1000" value="256" aria-label="Bed depth mm">
-                <span>×</span>
-                <input id="inp-bed-h" class="bed-dim-input" type="number" min="80" max="1000" value="256" aria-label="Bed height mm">
-              </div>
-            </div>
+            <label class="menu-label" for="inp-printer-name">Printer</label>
+            <div id="printer-presets" class="preset-chips" role="group" aria-label="Printer presets"></div>
+            <input id="inp-printer-name" class="plate-text-input" type="text" value="Bambu Lab P1S" placeholder="Type any printer model, e.g. Bambu Lab P1S, Prusa MK4S, Qidi Plus4…">
           </div>
 
-          <div class="plate-field-row">
-            <div class="plate-field-group flex-1">
-              <label class="menu-label" for="inp-plate-material">Filament Material</label>
-              <div class="material-selector-row">
-                <div id="material-presets" class="preset-chips">
-                  <button type="button" class="preset-chip" data-mat="PLA">PLA</button>
-                  <button type="button" class="preset-chip active" data-mat="PETG">PETG</button>
-                  <button type="button" class="preset-chip" data-mat="ASA">ASA</button>
-                  <button type="button" class="preset-chip" data-mat="ABS">ABS</button>
-                  <button type="button" class="preset-chip" data-mat="TPU">TPU</button>
-                </div>
-                <input id="inp-plate-material" class="plate-text-input mat-custom-input" type="text" value="PETG" placeholder="Custom…">
+          <div class="plate-field-group">
+            <label class="menu-label" for="inp-plate-material">Filament Material</label>
+            <div class="material-selector-row">
+              <div id="material-presets" class="preset-chips" role="group" aria-label="Filament material presets">
+                <button type="button" class="preset-chip" data-mat="PLA">PLA</button>
+                <button type="button" class="preset-chip active" data-mat="PETG">PETG</button>
+                <button type="button" class="preset-chip" data-mat="ASA">ASA</button>
+                <button type="button" class="preset-chip" data-mat="ABS">ABS</button>
+                <button type="button" class="preset-chip" data-mat="TPU">TPU</button>
+                <button type="button" class="preset-chip" data-mat="PA-CF">PA-CF</button>
               </div>
-            </div>
-
-            <div class="plate-field-group">
-              <span class="menu-label">Default Infill</span>
-              <div class="seg-group" role="group" aria-label="Default sparse infill">
-                <button type="button" class="seg-btn" data-setup-infill="15">15%</button>
-                <button type="button" class="seg-btn active" data-setup-infill="20">20%</button>
-                <button type="button" class="seg-btn" data-setup-infill="40">40%</button>
-              </div>
+              <input id="inp-plate-material" class="plate-text-input mat-custom-input" type="text" value="PETG" placeholder="Custom material…">
             </div>
           </div>
 
           <div class="plate-field-group">
             <div class="plate-parts-label-row">
-              <span class="menu-label">Parts, Copies &amp; Per-Part Material</span>
-              <span id="setup-parts-summary" class="setup-parts-summary">0 parts</span>
+              <label class="menu-label" for="inp-plate-notes">Additional Notes</label>
+              <span class="setup-optional-tag">Optional</span>
             </div>
-            <div id="plate-setup-parts" class="plate-setup-parts"></div>
+            <textarea id="inp-plate-notes" class="plate-notes-input" rows="3" placeholder="Part copy counts, 0.6 mm nozzle, tighter/looser fit, AMS slots, partial reprint, strength or support preferences…"></textarea>
           </div>
 
           <div class="plate-setup-footer">
@@ -149,10 +124,10 @@
       <section id="plate-summary-card" class="plate-summary-card hidden" aria-label="Build plate summary">
         <div class="plate-card-top">
           <div class="plate-printer-meta">
-            <span class="plate-kicker">READY FOR SLICER</span>
+            <span id="plate-kicker" class="plate-kicker">READY FOR SLICER</span>
             <h3 id="plate-printer-title" class="plate-printer-title">Bambu Lab P1S · 256 × 256 mm</h3>
           </div>
-          <button id="btn-plate-reconfig" class="capsule-action" type="button" title="Change printer, material, or part copies">Configure</button>
+          <button id="btn-plate-reconfig" class="capsule-action" type="button" title="Change printer, material, or notes">Configure</button>
         </div>
 
         <div id="plate-switcher" class="plate-switcher hidden" role="tablist" aria-label="Build plates"></div>

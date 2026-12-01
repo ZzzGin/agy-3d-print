@@ -113,11 +113,14 @@ function resolvePreferencesPath() {
 function sanitizePrinterSpec(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 80) : '';
-  const bedW = Math.max(80, Math.min(1000, Math.round(Number(raw.bedW) || 0)));
-  const bedD = Math.max(80, Math.min(1000, Math.round(Number(raw.bedD) || 0)));
-  const bedH = Math.max(80, Math.min(1000, Math.round(Number(raw.bedH) || 0)));
-  if (!name || !Number.isFinite(bedW) || !Number.isFinite(bedD) || !Number.isFinite(bedH)) return null;
-  return { name, bedW, bedD, bedH };
+  if (!name) return null;
+  const out = { name };
+  if (Number(raw.bedW) > 0 && Number(raw.bedD) > 0 && Number(raw.bedH) > 0) {
+    out.bedW = Math.max(80, Math.min(1000, Math.round(Number(raw.bedW))));
+    out.bedD = Math.max(80, Math.min(1000, Math.round(Number(raw.bedD))));
+    out.bedH = Math.max(80, Math.min(1000, Math.round(Number(raw.bedH))));
+  }
+  return out;
 }
 
 function readUserPreferences() {
@@ -145,7 +148,7 @@ function writeUserPreferences(patch) {
       for (const item of patch.customPrinters) {
         const clean = sanitizePrinterSpec(item);
         if (!clean) continue;
-        const key = `${clean.name.toLowerCase()}|${clean.bedW}x${clean.bedD}x${clean.bedH}`;
+        const key = clean.name.toLowerCase();
         if (seen.has(key)) continue;
         seen.add(key);
         list.push(clean);
