@@ -17,15 +17,17 @@ project folder (`<project-root>/3d-output/`):
 
 ```text
 <project-root>/
-├── <cad_scripts>                 # Parametric CAD scripts (Python/CadQuery/build123d/OpenSCAD/Node)
+├── model.mjs                     # Portable parametric CAD source (zero imports; runs via run_cad.mjs)
 └── 3d-output/
     ├── stl/                      # Individual printable part models (.stl), oriented flat on Z=0
     │   ├── 01_<part_name>.stl
     │   ├── 02_<part_name>.stl
     │   └── ...
     ├── project.html              # Declarative Three.js assembly & functional walkthrough
-    └── project.3mf               # Optional slicer build-plate package (ONLY generate when requested)
+    └── project.3mf               # Optional brand-tailored slicer build plate (ONLY generate when requested)
 ```
+
+*(Never copy `manifold.wasm`, `fdm_cad.mjs`, or `node_modules` into `<project-root>/`—the CAD engine lives inside this plugin and is injected cleanly by `scripts/run_cad.mjs`, keeping user projects tiny and 100% portable.)*
 
 ---
 
@@ -76,12 +78,46 @@ against these core FDM invariants:
 6. **Crease-Aligned Smooth Meshing (`防折线且防卡顿网格预算`)**:
    - Slicers cut `.stl` triangles literally without smoothing polylines: keep curved sweeps within **`<= 0.02–0.04 mm` chordal sag** and **`<= 1.5°–2.0°` tangent step**, track constant rib phase (`psi = theta + twist`) along helical fins, and place vertices directly on rib creases (`<= 25,000` tris/part, `<= 45,000` tris total) instead of uniform over-subdivision.
 
-### Step 2: Generate Printable Part STLs (`3d-output/stl/`)
-- Write clean, parametric CAD source scripts in `<project-root>/`.
+### Step 2: Generate Printable Part STLs (`model.mjs` + Built-In `manifold-3d` Engine)
+- **Default Engine — Built-In Zero-Install `manifold-3d` WASM ([lib/fdm_cad.mjs](lib/fdm_cad.mjs) + [scripts/run_cad.mjs](scripts/run_cad.mjs))**:
+  Prefer writing a clean, portable `<project-root>/model.mjs` (zero external imports,
+  all tolerances & key dimensions declared in a `PARAMS` object at top of file) and
+  executing it with the plugin's runner so every boolean operation is mathematically
+  guaranteed **100% watertight 2-manifold** with millisecond rebuilds:
+
+  ```js
+  // <project-root>/model.mjs
+  export default function build(cad) {
+    const { M, CS, clearances } = cad;
+    const PARAMS = {
+      clearSnug: clearances.snug,
+      clearSlide: clearances.slide,
+      wall: 2.4,
+    };
+
+    let body = cad.chamferBox(80, 40, 20, { r: 5, bottom: 0.5, top: 0.5 });
+    body = body.subtract(cad.teardropHole(3.0 + PARAMS.clearSlide, 44, { axis: 'y' }).translate([0, 0, 10]));
+
+    const pin = cad.dCutShaft(3.0, 42, { axis: 'x', endChamfer: 0.5 });
+    return {
+      '01_body.stl': body,
+      '02_locking_pin.stl': pin,
+    };
+  }
+  ```
+
+  ```bash
+  node <skill-dir>/scripts/run_cad.mjs <project-root>/model.mjs --material PLA
+  ```
+
+  **Injected `cad` toolkit ([lib/fdm_cad.mjs](lib/fdm_cad.mjs))**:
+  - **Core `manifold-3d` CSG**: `M` (`Manifold`: `cube`, `cylinder`, `sphere`, `union`, `difference`, `intersection`, `hull`, `extrude`, `revolve`, `levelSet`, `.add`, `.subtract`, `.intersect`, `.translate`, `.rotate`, `.scale`, `.mirror`, `.warp`, `.trimByPlane`), `CS` (`CrossSection`: `square`, `circle`, `ofPolygons`, `hull`, `offset`, `.extrude`, `.revolve`).
+  - **FDM 2D Profiles**: `roundedRect(w, d, r)`, `slot2d(length, width)`, `teardrop2d(r, { flatTop })`, `dCutCircle2d(r, { flatFraction })`, `regularPolygon2d(n, size, { acrossFlats })`.
+  - **FDM 3D Primitives**: `chamferBox(w, d, h, { r, bottom, top })`, `chamferCylinder(r, h, { bottom, top })`, `extrudeBeveled(cs, h, { bottom, top })`, `teardropHole(r, length, { axis })`, `dCutShaft(r, length, { axis, endChamfer })`, `counterboreBridge(dHead, headDepth, dShaft, totalH)`, `hexNutPocket(acrossFlats, depth, { clearance })`, `reliefGrooves(w, d, { pitch, width, depth })`.
+  - **Hybrid Sculpted Meshes & Utilities**: `fromCustomMesh(positions, triangles)` (feed crease-aligned sculpted/helical meshes into `Manifold` for watertight boolean cutouts!), `clearances` / `getMaterialClearances(mat)`, `sitOnZ0(m)`, `measure(m)`, `exportStl(m, '01_part.stl')`.
+  - **Optional External CAD**: Only use `build123d` / `CadQuery` / `OpenSCAD` if already installed in the user's environment and specifically requested (e.g., when `.step` output or complex variable-radius B-Rep fillets are needed).
 - Export every distinct printable object as a **single unified 2-manifold solid**
   `.stl` into `<project-root>/3d-output/stl/` with numbered prefixes (`01_...`, `02_...`).
-  Never concatenate raw abutting boxes/primitives without boolean union (internal
-  back-to-back partition walls create non-manifold `>2`-face seams and T-junctions).
 - Orient each exported `.stl` in its **optimal support-free 3D-printing
   orientation** (Z-up, resting flat on `Z = 0`). It does **not** need to match
   its assembled orientation—assembly rotation happens in `project.html`.

@@ -34,6 +34,7 @@ git clone https://github.com/ZzzGin/agy-3d-print.git ~/.gemini/config/plugins/an
 - **Scroll-Wheel Walkthrough**: Roll your mouse wheel to watch parts assemble and test moving mechanisms via `3d-output/project.html`.
 - **3D Annotate & Recall Views**: Double-click to pin, Shift-drag to circle flaws, click any note to recall its saved camera angle, and let AI hot-reload CAD upgrades.
 - **Brand-Aware `.3mf` Build Plate**: Enter your printer and filament—queries exact hardware specs, tunes material clearances, and exports a brand-ready `.3mf` (`Bambu Studio`, `OrcaSlicer`, `PrusaSlicer`, `Creality Print`).
+- **Built-In Zero-Install CAD Kernel (`manifold-3d` WASM)**: Ships with a self-contained ~530 KB `manifold-3d` CSG engine and FDM primitives (anti-elephant-foot chamfered boxes, `45°` teardrop bores, D-cut horizontal shafts, sequential-bridge counterbores) — zero external CAD software or `npm install` required.
 - **Built-In Printability &amp; Slicer Export Skills**: Automatically applies FDM geometry rules (`<= 45°` support-free overhangs, teardrop bores, anti-warping bottom chamfers &amp; relief grooves, XY layer strength, material-specific clearances) and runs manifold, `Z = 0`, swept-collision, and stability checks.
 
 <table>
@@ -52,18 +53,23 @@ git clone https://github.com/ZzzGin/agy-3d-print.git ~/.gemini/config/plugins/an
 ## Project Output Standard
 
 ```text
-<project-root>/3d-output/
-├── stl/            # Watertight printable parts (flat on Z = 0)
-├── project.html    # Interactive Three.js assembly & functional walkthrough
-└── project.3mf     # Multi-plate slicer archive + filament metadata
+<project-root>/
+├── model.mjs           # Portable parametric CAD source (runs via built-in manifold-3d)
+└── 3d-output/
+    ├── stl/            # Watertight printable parts (flat on Z = 0)
+    ├── project.html    # Interactive Three.js assembly & functional walkthrough
+    └── project.3mf     # Brand-tailored multi-plate slicer archive + filament metadata
 ```
 
 <details>
 <summary><strong>Development &amp; Verification CLI Tools</strong></summary>
 
 ```bash
-npm run check                           # Verify sidecar & bundle viewer assets
+npm run check                           # Verify sidecar, CAD kernel & bundle viewer assets
 node example/generate_example_project.mjs
+
+# Build watertight STLs from a portable project CAD script (zero install)
+node skills/3d-printing-project/scripts/run_cad.mjs <project>/model.mjs --material PLA
 
 # Manifold, Z=0 seating, overhang & swept-path collision check
 node skills/3d-printing-project/scripts/verify_stl_project.mjs <project>/3d-output
