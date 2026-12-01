@@ -129,11 +129,11 @@
           </div>
 
           <h2 id="pitch-heading" class="pitch-heading">
-            Start with an Idea &amp; a Reference Photo.
+            From a Photo to Printable Parts.
           </h2>
 
           <p id="pitch-desc" class="pitch-desc">
-            Drop a dimension diagram into Antigravity and describe what you want in plain language.
+            One sentence and a reference image. The built-in printability skill models support-free parts and checks they fit before you ever see them.
           </p>
 
           <!-- Synced Live Beat Cards -->
@@ -147,7 +147,7 @@
               ← Back
             </button>
             <button type="button" id="btn-next" class="btn-primary-lg flex-1 is-disabled" disabled>
-              <span id="btn-next-label">Next: Preview &amp; Measure</span>
+              <span id="btn-next-label">Next: Inspect Parts</span>
               <span class="arrow">→</span>
               <span id="btn-next-prog" class="btn-next-prog"></span>
             </button>
@@ -333,43 +333,44 @@
                     <div class="ps-title">Generate 3MF Build Plate</div>
                   </div>
                   <div>
-                    <div class="ps-field-lbl">Build Volume (mm)</div>
+                    <div class="ps-field-lbl">Printer</div>
                     <div class="ps-chips">
-                      <button type="button" id="ps-chip-256" class="ps-chip active">256 × 256 × 256 mm</button>
-                      <button type="button" id="ps-chip-180" class="ps-chip">180 × 180 × 180 mm</button>
-                      <button type="button" id="ps-chip-350" class="ps-chip">350 × 350 × 350 mm</button>
+                      <button type="button" id="ps-chip-p1s" class="ps-chip active">Bambu Lab P1S</button>
+                      <button type="button" id="ps-chip-mk4s" class="ps-chip">Prusa MK4S</button>
+                      <button type="button" id="ps-chip-k1" class="ps-chip">Creality K1 Max</button>
                     </div>
                   </div>
                   <div>
-                    <div class="ps-field-lbl">Filament Material</div>
+                    <div class="ps-field-lbl">Filament</div>
                     <div class="ps-chips">
-                      <button type="button" id="ps-chip-pla" class="ps-chip">PLA · 4 Walls</button>
-                      <button type="button" id="ps-chip-petg" class="ps-chip active">PETG · Standard</button>
+                      <button type="button" id="ps-chip-pla" class="ps-chip">PLA</button>
+                      <button type="button" id="ps-chip-petg" class="ps-chip active">PETG</button>
                       <button type="button" id="ps-chip-asa" class="ps-chip">ASA</button>
+                      <button type="button" id="ps-chip-tpu" class="ps-chip">TPU</button>
                     </div>
                   </div>
-                  <button type="button" id="ps-gen-btn" class="ps-gen-btn">Pack 6 Objects onto Build Plate (.3mf)</button>
+                  <button type="button" id="ps-gen-btn" class="ps-gen-btn">Generate 3MF Build Plate</button>
                 </div>
               </div>
 
               <!-- Print Plate Packed Summary Overlay -->
               <div id="plate-summary-overlay" class="plate-summary-overlay hidden">
                 <div>
-                  <div class="ps-kicker">PLATE 1 · 6 OBJECTS PACKED</div>
-                  <div class="plate-summary-title">256 × 256 mm Build Plate</div>
+                  <div class="ps-kicker">READY FOR BAMBU STUDIO</div>
+                  <div class="plate-summary-title">Bambu Lab P1S · 6 Objects</div>
                 </div>
                 <div class="plate-stats-grid">
                   <div>
                     <div class="p-stat-val">30.0 g</div>
-                    <div class="p-stat-lbl">PLA · 4 Walls</div>
+                    <div class="p-stat-lbl">PLA · tuned fit</div>
                   </div>
                   <div>
                     <div class="p-stat-val">10.06 m</div>
-                    <div class="p-stat-lbl">0 Supports</div>
+                    <div class="p-stat-lbl">0 supports</div>
                   </div>
                 </div>
                 <button type="button" id="btn-open-slicer" class="open-slicer-btn">
-                  <span>Open 3MF File in Slicer</span>
+                  <span>Open in Bambu Studio</span>
                   <span>-&gt;</span>
                 </button>
               </div>
@@ -382,11 +383,11 @@
     <!-- Minimal Bottom Presentation Dots (6 Slides: 0..5) -->
     <div id="deck-dots" class="deck-dots" aria-label="Slide progress">
       <button type="button" class="deck-dot active" data-slide="0" title="Manual CAD vs Point & Circle AI"></button>
-      <button type="button" class="deck-dot" data-slide="1" title="01 · Describe Your Idea"></button>
-      <button type="button" class="deck-dot" data-slide="2" title="02 · Preview & Measure"></button>
-      <button type="button" class="deck-dot" data-slide="3" title="03 · Scroll Walkthrough"></button>
-      <button type="button" class="deck-dot" data-slide="4" title="04 · 3D Annotate & Recall Views"></button>
-      <button type="button" class="deck-dot" data-slide="5" title="05 · Build Plate (.3mf)"></button>
+      <button type="button" class="deck-dot" data-slide="1" title="01 · Photo to Parts"></button>
+      <button type="button" class="deck-dot" data-slide="2" title="02 · Inspect Parts"></button>
+      <button type="button" class="deck-dot" data-slide="3" title="03 · Watch It Assemble"></button>
+      <button type="button" class="deck-dot" data-slide="4" title="04 · Point & Fix"></button>
+      <button type="button" class="deck-dot" data-slide="5" title="05 · Print-Ready .3mf"></button>
     </div>
 
     <!-- Simulated Mouse Pointer, Ripples & Scroll-Wheel Indicator -->
@@ -405,6 +406,6 @@
 
   <script src="./sdk-three.js"></script>
   <script src="./demo-models.js"></script>
-  <script src="./deck.js?v=8"></script>
+  <script src="./deck.js?v=9"></script>
 </body>
 </html>

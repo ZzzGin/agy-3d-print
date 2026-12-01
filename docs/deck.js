@@ -1770,14 +1770,14 @@
       id: 1,
       duration: 12.6,
       badge: 'STEP 01 / 05',
-      heading: 'Describe Your Idea. Attach Any Reference.',
-      desc: 'Drop in a photo or dimension sketch of a real-world part and say what you want. Antigravity models it step by step and sends a link to open the studio.',
+      heading: 'From a Photo to Printable Parts.',
+      desc: 'One sentence and a reference image. The built-in printability skill models support-free parts and checks they fit before you ever see them.',
       beats: [
-        'Attach replaceable blade dimensions & type your idea',
-        'Antigravity works step-by-step & outputs the viewer link',
-        'Open Walkthrough first, then switch to Objects tab',
+        'A reference photo and one sentence is enough',
+        'Support-free parts, verified for 0 collisions',
+        'One link opens the 3D studio next to chat',
       ],
-      nextLabel: 'Next: Preview & Measure',
+      nextLabel: 'Next: Inspect Parts',
       setup(ctx) {
         showChatInDemoWindow();
         agyMessages.innerHTML = '';
@@ -1955,13 +1955,13 @@
       id: 2,
       duration: 10.6,
       badge: 'STEP 02 / 05',
-      heading: 'Preview Every Part & Measure Length.',
-      desc: 'Click through the Object List to inspect each printable STL part on the build plate, then snap exact millimeter lengths with the 3D ruler.',
+      heading: 'Inspect Every Part Like It’s on Your Desk.',
+      desc: 'Each part sits in its print orientation on the bed. Check real millimeters before spending a gram of filament.',
       beats: [
-        'Switch parts in Object List to preview each STL',
-        'Open Measure tool & snap 2-point part length',
+        'Every part shown in its print-ready pose',
+        'A snapping 3D ruler for true dimensions',
       ],
-      nextLabel: 'Next: Assemble & Test',
+      nextLabel: 'Next: Watch It Assemble',
       setup(ctx) {
         showPluginInDemoWindow();
         vState.partCount = 5;
@@ -2121,14 +2121,14 @@
       id: 3,
       duration: 11.8,
       badge: 'STEP 03 / 05',
-      heading: 'Scroll Slowly to Assemble & Test.',
-      desc: 'Click the Walkthrough tab and gently roll your mouse wheel to watch every component assemble, then test all three blade modes in motion.',
+      heading: 'See It Assemble. See It Work.',
+      desc: 'Every design ships with an assembly walkthrough, so fit and motion problems show up on screen instead of on the print bed.',
       beats: [
-        'Click Walkthrough tab from Objects view',
-        'Scroll down slowly to assemble frame, blade & slider',
-        'Keep scrolling to test wire groove, knife & shovel modes',
+        'Walkthrough generated together with the CAD',
+        'Parts go together in a collision-checked order',
+        'Every mode of the mechanism, tested in motion',
       ],
-      nextLabel: 'Next: 3D Annotate & Iterate',
+      nextLabel: 'Next: Point & Fix',
       setup(ctx) {
         showPluginInDemoWindow();
         vState.partCount = 5;
@@ -2234,14 +2234,14 @@
       id: 4,
       duration: 17.8,
       badge: 'STEP 04 / 05',
-      heading: 'Pin, Circle & Recall Views. AI Rebuilds Live.',
-      desc: 'Double-click to pin, rotate & circle any area, click previous notes to jump back to their saved view, and send—watch AI upgrade the CAD with live motion.',
+      heading: 'Point at the Problem. Skip the Explanation.',
+      desc: 'Pins and circles carry exact 3D coordinates and a saved view, so the AI knows precisely what you mean and edits the CAD in place.',
       beats: [
-        'Double-click & type #01 · Rotate & circle area #02',
-        'Click #01 to recall its saved view, then Send to AI',
-        'AI works on it -> Animated Dual-Lock & Hex Bolt upgrade',
+        'Pin or circle any spot, right on the model',
+        'Each note remembers the view it was made from',
+        'AI edits the CAD, the viewer hot-reloads',
       ],
-      nextLabel: 'Next: Build Plate (.3mf)',
+      nextLabel: 'Next: Print-Ready .3mf',
       setup(ctx) {
         showPluginInDemoWindow();
         vState.partCount = 5;
@@ -2500,14 +2500,14 @@
       id: 5,
       duration: 10.8,
       badge: 'STEP 05 / 05',
-      heading: 'Pack Multi-Object Plate & Open 3MF in Slicer.',
-      desc: 'Select your build volume and filament, zoom out to inspect all 6 packed objects across the bed, and open the .3mf file in your favorite slicer.',
+      heading: 'Tuned for Your Printer, Not Just Any Printer.',
+      desc: 'Name your printer and filament. The plugin looks up its specs, checks clearances for the material, and writes a .3mf your slicer opens natively.',
       beats: [
-        'Choose bed volume & PLA structural profile',
-        'Zoom out to inspect all 6 packed objects on plate',
-        'Click "Open 3MF File in Slicer"',
+        'Printer + filament is the whole setup',
+        'Every part packed, with filament estimate',
+        'Native .3mf for Bambu Studio, PrusaSlicer, Orca',
       ],
-      nextLabel: 'Back to Comparison',
+      nextLabel: 'Back to Start',
       setup(ctx) {
         showPluginInDemoWindow();
         vState.partCount = 6;
@@ -2560,7 +2560,7 @@
           switchPluginTab('plate');
         }
 
-        // 1.2..2.1s: Select PLA · 4 Walls
+        // 1.2..2.1s: Select PLA filament
         if (t >= 1.2 && t < 2.1) {
           const u = easeOutCubic((t - 1.2) / 0.8);
           const b = getElCenterInShell(pTabPlate);
@@ -2573,7 +2573,7 @@
           spawnRipple(pla.x, pla.y);
           psChipPetg.classList.remove('active');
           psChipPla.classList.add('active');
-          setCursorBadge('PLA · 4 Walls');
+          setCursorBadge('PLA');
         }
 
         // 2.4..3.3s: Click Generate 3MF Build Plate
@@ -2588,7 +2588,7 @@
           const gen = getElCenterInShell(psGenBtn);
           spawnRipple(gen.x, gen.y, true);
           setCursorBadge('Pack Plate');
-          showAiWorking('Packing 6 objects onto build plate…', 'Optimizing flat Z = 0 orientation & spacing -> project.3mf');
+          showAiWorking('Checking Bambu Lab P1S specs & PLA clearances…', 'Packing 6 objects into a Bambu Studio project.3mf');
         }
 
         // 4.5s: Reveal Plate Close-Up, then Smoothly ZOOM OUT (#9) to showcase all 6 packed objects!
@@ -2630,7 +2630,7 @@
           const oBtn = getElCenterInShell(btnOpenSlicer);
           spawnRipple(oBtn.x, oBtn.y, true);
           setCursorBadge('Open .3mf');
-          showPluginToast('Opened project.3mf in Slicer — Ready to Print');
+          showPluginToast('Opened in Bambu Studio · Ready to Print');
         }
       },
     },
