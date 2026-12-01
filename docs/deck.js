@@ -70,19 +70,13 @@
   const cadSimCanvas = $('cad-sim-canvas');
   const cadSimCtx = cadSimCanvas.getContext('2d');
   const cadViewportWrap = $('cad-viewport-wrap');
-  const hcadPhasePill = $('hcad-phase-pill');
   const cadErrorBanner = $('cad-error-banner');
   const cadCursor = $('cad-cursor');
-  const cadCursorBadge = $('cad-cursor-badge');
+  const cadCursorBadge = null;
 
   const heroAgyClock = $('hero-agy-clock');
-  const heroGesturePill = $('hero-gesture-pill');
   const heroAiCard = $('hero-ai-card');
-  const heroAnnotDock = $('hero-annot-dock');
-  const heroAnnotHdr = $('hero-annot-hdr');
-  const heroAnnotItems = $('hero-annot-items');
   const heroSendBtn = $('hero-send-btn');
-  const heroDoneBanner = $('hero-done-banner');
 
   const btnCoverNext = $('btn-cover-next');
   const btnCoverProg = $('btn-cover-prog');
@@ -163,50 +157,30 @@
     wkSegs.appendChild(seg);
   }
 
-  // Copy Install Prompt, Popover Toggle & Terminal Clone Buttons on Slide 0
-  const installPromptRaw = 'Install https://github.com/ZzzGin/agy-3d-print into ~/.gemini/config/plugins/antigravity-3d-print';
-  $('btn-copy-install').addEventListener('click', () => {
-    if (navigator.clipboard) navigator.clipboard.writeText(installPromptRaw).catch(() => {});
-    const btn = $('btn-copy-install');
-    btn.textContent = 'Copied Prompt!';
-    setTimeout(() => { btn.textContent = 'Copy Install Prompt'; }, 1800);
-  });
-
-  const btnCopyInstallModal = $('btn-copy-install-modal');
-  if (btnCopyInstallModal) {
-    btnCopyInstallModal.addEventListener('click', () => {
-      if (navigator.clipboard) navigator.clipboard.writeText(installPromptRaw).catch(() => {});
-      btnCopyInstallModal.textContent = 'Copied!';
-      setTimeout(() => { btnCopyInstallModal.textContent = 'Copy'; }, 1800);
+  // Install Popover (Slide 0)
+  const wireCopy = (id, raw) => {
+    const btn = $(id);
+    if (!btn) return;
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (navigator.clipboard) navigator.clipboard.writeText(raw).catch(() => {});
+      btn.textContent = 'Copied';
+      setTimeout(() => { btn.textContent = 'Copy'; }, 1600);
     });
-  }
+  };
+  wireCopy('btn-copy-install', 'Install https://github.com/ZzzGin/agy-3d-print into ~/.gemini/config/plugins/antigravity-3d-print');
+  wireCopy('btn-copy-git', 'git clone https://github.com/ZzzGin/agy-3d-print.git ~/.gemini/config/plugins/antigravity-3d-print');
 
   const btnToggleInstall = $('btn-toggle-install');
-  const btnCloseInstall = $('btn-close-install');
   if (btnToggleInstall && installPopover) {
     btnToggleInstall.addEventListener('click', (e) => {
       e.stopPropagation();
       installPopover.classList.toggle('hidden');
     });
-  }
-  if (btnCloseInstall && installPopover) {
-    btnCloseInstall.addEventListener('click', () => installPopover.classList.add('hidden'));
-  }
-  document.addEventListener('click', (e) => {
-    if (installPopover && !installPopover.classList.contains('hidden')) {
-      if (!installPopover.contains(e.target) && e.target !== btnToggleInstall) {
+    document.addEventListener('click', (e) => {
+      if (!installPopover.classList.contains('hidden') && !installPopover.contains(e.target)) {
         installPopover.classList.add('hidden');
       }
-    }
-  });
-
-  const btnCopyGit = $('btn-copy-git');
-  if (btnCopyGit) {
-    btnCopyGit.addEventListener('click', () => {
-      const raw = 'git clone https://github.com/ZzzGin/agy-3d-print.git ~/.gemini/config/plugins/antigravity-3d-print';
-      if (navigator.clipboard) navigator.clipboard.writeText(raw).catch(() => {});
-      btnCopyGit.textContent = 'Copied!';
-      setTimeout(() => { btnCopyGit.textContent = 'Copy'; }, 1800);
     });
   }
 
@@ -1295,7 +1269,7 @@
         ctx.fillStyle = '#bae6fd';
         ctx.font = '700 10px "JetBrains Mono", monospace';
         ctx.textAlign = 'center';
-        ctx.fillText('5.72 mm HEX', hp.x + 1, hp.y - 17);
+        ctx.fillText('5.72 mm', hp.x + 1, hp.y - 17);
         ctx.textAlign = 'start';
       }
     }
@@ -1341,8 +1315,6 @@
         ctx.fillText(label, bx + 6, by + 13.5);
       };
 
-      drawErrTag(-6, 9.2, cz, '! LOST FACE ID #14', -54, 12);
-      drawErrTag(22, -9.2, cz, '! R1.20 FILLET FAIL', -44, -28);
       ctx.restore();
     }
   }
@@ -1358,11 +1330,11 @@
   // ==========================================================================
   const SLIDES = [
     // ------------------------------------------------------------------------
-    // SLIDE 0: HERO SIDE-BY-SIDE SHOWDOWN (MANUAL CAD EDIT VS POINT & CIRCLE AI)
+    // SLIDE 0: MINIMAL HERO — CAD (LEFT) VS POINT & CIRCLE AI (RIGHT)
     // ------------------------------------------------------------------------
     {
       id: 0,
-      duration: 9.8,
+      duration: 9.6,
       setup(ctx) {
         mountRendererTo(intro3dSlot);
         objectsGroup.visible = false;
@@ -1384,25 +1356,21 @@
 
         ctx.cam1 = { yaw: 0.42, pitch: 0.56, dist: 136, target: [34, 10, 0] };
         ctx.cam2 = { yaw: 0.96, pitch: 0.64, dist: 130, target: [54, 10, -1] };
-        ctx.note1 = 'Swap to M3 hex socket';
-        ctx.note2 = 'Close gap & add lock wheel';
+        ctx.note1 = 'Hex socket';
+        ctx.note2 = 'Add lock wheel';
         applyImmediateCamera(ctx.cam1.yaw, ctx.cam1.pitch, ctx.cam1.dist, ctx.cam1.target);
 
-        heroAgyClock.textContent = '00:00 sec';
+        heroAgyClock.textContent = '0:00';
         heroAgyClock.classList.remove('done');
-        heroGesturePill.textContent = '1 · DOUBLE-CLICK ON 3D MODEL TO PIN #01';
-        heroGesturePill.classList.remove('done');
         heroAiCard.classList.add('hidden');
-        heroAnnotDock.classList.remove('hidden');
-        heroDoneBanner.classList.add('hidden');
-        heroAnnotHdr.textContent = '3D Spatial Annotations (0)';
-        heroAnnotItems.innerHTML = '<span class="hero-annot-placeholder">Double-click a point or Shift-drag to circle any flaw on the 3D mesh…</span>';
+        heroSendBtn.classList.add('hidden');
 
         const rBox = getElCenterInShell(intro3dSlot);
+        ctx.rStart = { x: rBox.x + 30, y: rBox.y + 90 };
         simCursor.classList.remove('hidden');
         simWheelWidget.classList.add('hidden');
         setCursorBadge(null);
-        setCursorXY(rBox.x - 40, rBox.y - 20);
+        setCursorXY(ctx.rStart.x, ctx.rStart.y);
 
         cadSimState.sketchPlaneOn = false;
         cadSimState.hexProg = 0;
@@ -1411,144 +1379,90 @@
         cadSimState.rebuildErr = false;
         cadSimState.errPulse = 0;
 
-        heroCadClock.textContent = '00:00 min';
-        heroCadClock.classList.remove('danger');
-        hcadPhasePill.textContent = 'STEP 1 · LOCATE & ROLL BACK SKETCH';
-        hcadPhasePill.classList.remove('err');
+        heroCadClock.textContent = '0:00';
+        heroCadClock.classList.remove('bad');
         cadErrorBanner.classList.add('hidden');
         setHcadBtnActive(null);
 
-        ['hct-base', 'hct-slot', 'hct-hole', 'hct-boss', 'hct-rail', 'hct-fil', 'hct-mate'].forEach((id) => {
-          const el = $(id);
-          if (el) el.classList.remove('selected', 'err');
-        });
-        $('hct-boss')?.classList.add('hidden');
-        const setTag = (id, cls, txt) => {
-          const el = $(id);
-          if (el) { el.className = `ct-tag ${cls}`; el.textContent = txt; }
-        };
-        setTag('hct-hole-tag', 'ok', 'OK');
-        setTag('hct-rail-tag', 'ok', 'OK');
-        setTag('hct-fil-tag', 'ok', 'OK');
-        setTag('hct-mate-tag', 'ok', 'OK');
-
-        const holeItem = getElCenterInCadWin($('hct-hole'));
-        setCadCursor(holeItem.x, holeItem.y - 24, null);
+        const vp = getElCenterInCadWin(cadViewportWrap);
+        ctx.cStart = { x: vp.x + 40, y: vp.y + 40 };
+        setCadCursor(ctx.cStart.x, ctx.cStart.y, null);
 
         ctx.flags = {};
         renderCadWorkbench();
       },
       tick(t, ctx) {
         const f = ctx.flags;
-        const screwAnchor3d = [10.6, 17.5, 0.0];
-        const gapAnchor3d = [60.5, 15.8, -2.5];
+        const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+        const moveCad = (a, b, u) => setCadCursor(lerp(a.x, b.x, u), lerp(a.y, b.y, u), null);
 
-        // A) LEFT PANE: MANUAL CAD TREE SURGERY & DOWNSTREAM REBUILD FAILURE
-        const cadMins = clamp(Math.floor((t / 8.6) * 38.4), 0, 38);
-        const cadSecs = Math.floor((((t / 8.6) * 38.4) % 1) * 60);
-        if (t < 6.8) {
-          heroCadClock.textContent = `${String(cadMins).padStart(2, '0')}:${String(cadSecs).padStart(2, '0')} min`;
-        } else {
-          heroCadClock.textContent = '38:20 min · 3 ERR';
-          heroCadClock.classList.add('danger');
-        }
+        // ---------------- LEFT: MANUAL CAD EDIT -> REBUILD FAILS ----------------
+        const cadSecs = t < 6.4 ? (t / 6.4) * 2300 : 2300 + Math.min(t - 6.4, 3.2) * 60;
+        heroCadClock.textContent = fmt(cadSecs);
 
-        if (t < 0.7) {
-          const hp = getElCenterInCadWin($('hct-hole'));
-          setCadCursor(hp.x, lerp(hp.y - 24, hp.y, easeOutCubic(t / 0.65)), 'Select Feature');
-        } else if (t < 1.5) {
-          if (!f.cadSel) {
-            f.cadSel = true;
-            $('hct-hole')?.classList.add('selected');
-            const ht = $('hct-hole-tag');
-            if (ht) { ht.className = 'ct-tag warn'; ht.textContent = 'EDIT'; }
-          }
-          const u = easeOutCubic((t - 0.7) / 0.75);
-          const a = getElCenterInCadWin($('hct-hole'));
-          const b = getElCenterInCadWin($('hcad-sketch'));
-          setCadCursor(lerp(a.x, b.x, u), lerp(a.y, b.y, u), 'Rollback & Edit');
-        }
-
-        if (t >= 1.5 && !f.cadSk) {
-          f.cadSk = true;
-          setHcadBtnActive('hcad-hex');
-          cadSimState.sketchPlaneOn = true;
-          hcadPhasePill.textContent = 'STEP 2 · DELETE CIRCLE & SKETCH 6-PT HEX';
-        }
-        if (t >= 1.6 && t < 3.5) {
-          const u = clamp((t - 1.6) / 1.8, 0, 1);
-          cadSimState.hexProg = u;
+        const btnSketch = getElCenterInCadWin($('hcad-sketch'));
+        const btnDim = getElCenterInCadWin($('hcad-dim'));
+        const btnExt = getElCenterInCadWin($('hcad-ext'));
+        const btnRebuild = getElCenterInCadWin($('hcad-rebuild'));
+        const hexAt = (u) => {
           const ang = u * Math.PI * 2;
-          const pt = cadIsoToCadWin(-29 + Math.cos(ang) * 6.4, Math.sin(ang) * 6.4, 8.5);
-          setCadCursor(pt.x, pt.y, 'Sketch Hex');
-        }
-        if (t >= 3.5 && t < 4.3) {
-          if (!f.cadDim) {
-            f.cadDim = true;
-            cadSimState.hexProg = 1;
-            cadSimState.showHexDim = true;
-            setHcadBtnActive('hcad-dim');
-            hcadPhasePill.textContent = 'STEP 3 · ADD DIMENSIONS & BOSS SKETCH';
-          }
-          const u = easeOutCubic((t - 3.5) / 0.75);
-          const a = cadIsoToCadWin(-29, 0, 8.5);
-          const b = getElCenterInCadWin($('hcad-dim'));
-          setCadCursor(lerp(a.x, b.x, u), lerp(a.y, b.y, u), '5.72 mm');
-        }
+          return cadIsoToCadWin(-29 + Math.cos(ang) * 6.4, Math.sin(ang) * 6.4, 8.5);
+        };
 
-        if (t >= 4.3 && t < 5.9) {
-          if (!f.cadBoss) {
-            f.cadBoss = true;
-            $('hct-boss')?.classList.remove('hidden');
-            setHcadBtnActive('hcad-ext');
-          }
-          const u = clamp((t - 4.3) / 1.5, 0, 1);
+        if (t < 0.8) moveCad(ctx.cStart, btnSketch, easeOutCubic(t / 0.75));
+        if (t >= 0.8 && !f.cSk) {
+          f.cSk = true;
+          setHcadBtnActive('hcad-sketch');
+          cadSimState.sketchPlaneOn = true;
+        }
+        if (t >= 0.8 && t < 1.1) moveCad(btnSketch, hexAt(0), easeOutCubic((t - 0.8) / 0.3));
+        if (t >= 1.1 && t < 3.0) {
+          const u = clamp((t - 1.1) / 1.85, 0, 1);
+          cadSimState.hexProg = u;
+          const p = hexAt(u);
+          setCadCursor(p.x, p.y, null);
+        }
+        if (t >= 3.0 && t < 3.5) moveCad(hexAt(1), btnDim, easeOutCubic((t - 3.0) / 0.5));
+        if (t >= 3.5 && !f.cDim) {
+          f.cDim = true;
+          cadSimState.hexProg = 1;
+          cadSimState.showHexDim = true;
+          setHcadBtnActive('hcad-dim');
+        }
+        const bossAt = (u) => cadIsoToCadWin(lerp(12, 33, u), 4.5, 8.5);
+        if (t >= 3.5 && t < 3.9) moveCad(btnDim, btnExt, easeOutCubic((t - 3.5) / 0.4));
+        if (t >= 3.9 && !f.cExt) {
+          f.cExt = true;
+          setHcadBtnActive('hcad-ext');
+        }
+        if (t >= 3.9 && t < 4.2) moveCad(btnExt, bossAt(0), easeOutCubic((t - 3.9) / 0.3));
+        if (t >= 4.2 && t < 5.6) {
+          const u = clamp((t - 4.2) / 1.35, 0, 1);
           cadSimState.bossProg = u;
-          const pt = cadIsoToCadWin(lerp(12, 33, u), 4.5, 8.5);
-          setCadCursor(pt.x, pt.y, 'Sketch Boss');
+          const p = bossAt(u);
+          setCadCursor(p.x, p.y, null);
         }
-        if (t >= 5.9 && t < 6.8) {
-          const u = easeOutCubic((t - 5.9) / 0.8);
-          const a = cadIsoToCadWin(33, 4.5, 8.5);
-          const b = getElCenterInCadWin($('hcad-rebuild'));
-          setCadCursor(lerp(a.x, b.x, u), lerp(a.y, b.y, u), 'Rebuild All');
-        }
-
-        if (t >= 6.8 && !f.cadCrash) {
-          f.cadCrash = true;
+        if (t >= 5.6 && t < 6.4) moveCad(bossAt(1), btnRebuild, easeOutCubic((t - 5.6) / 0.75));
+        if (t >= 6.4 && !f.cCrash) {
+          f.cCrash = true;
           setHcadBtnActive('hcad-rebuild', true);
           cadSimState.rebuildErr = true;
           cadErrorBanner.classList.remove('hidden');
-          hcadPhasePill.textContent = 'REBUILD HALTED · 3 BROKEN FACE REFERENCES';
-          hcadPhasePill.classList.add('err');
-          cadCursor.classList.add('hidden');
-
-          ['hct-rail', 'hct-fil', 'hct-mate'].forEach((id) => $(id)?.classList.add('err'));
-          ['hct-rail-tag', 'hct-fil-tag', 'hct-mate-tag'].forEach((id) => {
-            const el = $(id);
-            if (el) { el.className = 'ct-tag err'; el.textContent = 'ERR'; }
-          });
+          heroCadClock.classList.add('bad');
         }
-        if (t >= 6.8) {
-          cadSimState.errPulse = t - 6.8;
-        }
+        if (t >= 6.4) cadSimState.errPulse = t - 6.4;
         renderCadWorkbench();
 
-        // B) RIGHT PANE: AGY-3D-PRINT (DOUBLE-CLICK & CIRCLE -> AI HOT-RELOAD)
-        if (t < 7.4) {
-          const agySec = clamp(Math.floor((t / 7.4) * 45), 0, 45);
-          heroAgyClock.textContent = `00:${String(agySec).padStart(2, '0')} sec`;
-        } else {
-          heroAgyClock.textContent = '00:45 sec · DONE';
-          heroAgyClock.classList.add('done');
-        }
+        // ---------------- RIGHT: DOUBLE-CLICK & CIRCLE -> AI REBUILDS ----------------
+        heroAgyClock.textContent = fmt(Math.min(45, (t / 7.4) * 45));
 
-        const rStage = getElCenterInShell(intro3dSlot);
+        const screwAnchor3d = [10.6, 17.5, 0.0];
+        const gapAnchor3d = [60.5, 15.8, -2.5];
 
         if (t < 0.9) {
-          const u = easeOutCubic(t / 0.85);
           const p1 = projectWorldToPlugin(screwAnchor3d);
-          if (p1) setCursorXY(lerp(rStage.x - 40, p1.gx, u), lerp(rStage.y - 20, p1.gy, u));
+          const u = easeOutCubic(t / 0.85);
+          if (p1) setCursorXY(lerp(ctx.rStart.x, p1.gx, u), lerp(ctx.rStart.y, p1.gy, u));
         }
         if (t >= 0.9 && !f.pin1) {
           f.pin1 = true;
@@ -1557,152 +1471,89 @@
             setCursorXY(p1.gx, p1.gy);
             spawnRipple(p1.gx, p1.gy, true);
           }
-          setCursorBadge('Double-Click · #01');
-          vState.callouts.push({
-            world: screwAnchor3d,
-            side: 'right',
-            dy: -54,
-            badge: '01',
-            text: '▏',
-            color: '#ff5722',
-            pulse: 0,
-          });
-          heroAnnotHdr.textContent = '3D Spatial Annotations (1)';
-          heroAnnotItems.innerHTML = `
-            <div class="annot-mini-row selected-view">
-              <span class="num">01</span>
-              <span id="hero-atxt-1">▏</span>
-            </div>
-          `;
+          setCursorBadge('Double-click');
+          vState.callouts.push({ world: screwAnchor3d, side: 'right', dy: -54, badge: '01', text: '', color: '#ff5722', pulse: 0 });
         }
-        if (t >= 0.95 && t < 2.15) {
-          const chars = Math.floor(clamp((t - 0.95) / 1.1, 0, 1) * ctx.note1.length);
-          const sub = ctx.note1.slice(0, chars) + (chars < ctx.note1.length ? '▏' : '');
-          if (vState.callouts[0]) vState.callouts[0].text = sub;
-          const el1 = $('hero-atxt-1');
-          if (el1) el1.textContent = sub;
+        if (t >= 1.0 && t < 2.0 && vState.callouts[0]) {
+          const n = Math.floor(clamp((t - 1.0) / 0.8, 0, 1) * ctx.note1.length);
+          vState.callouts[0].text = ctx.note1.slice(0, n);
         }
 
         if (t >= 2.2 && t < 3.2) {
           const u = smooth01((t - 2.2) / 0.95);
-          heroGesturePill.textContent = '2 · SHIFT + DRAG TO CIRCLE AREA #02';
-          setCursorXY(rStage.x + 35 - u * 70, rStage.y - 10 + u * 18);
-          setCursorBadge('Drag · Rotate');
+          setCursorBadge('Drag to rotate');
           setCamSpherical(
             lerp(ctx.cam1.yaw, ctx.cam2.yaw, u),
             lerp(ctx.cam1.pitch, ctx.cam2.pitch, u),
             lerp(ctx.cam1.dist, ctx.cam2.dist, u),
-            [
-              lerp(ctx.cam1.target[0], ctx.cam2.target[0], u),
-              lerp(ctx.cam1.target[1], ctx.cam2.target[1], u),
-              lerp(ctx.cam1.target[2], ctx.cam2.target[2], u),
-            ]
+            [0, 1, 2].map((k) => lerp(ctx.cam1.target[k], ctx.cam2.target[k], u))
           );
+          const p0 = projectWorldToPlugin(inkLoopWorldPts[0]);
+          const p1 = projectWorldToPlugin(screwAnchor3d);
+          if (p0 && p1) setCursorXY(lerp(p1.gx, p0.gx, u), lerp(p1.gy, p0.gy, u));
         }
 
         if (t >= 3.25 && t < 4.65) {
           const prog = clamp((t - 3.25) / 1.35, 0, 1);
           vState.ink3d = { pts: inkLoopWorldPts, progress: prog };
           const idx = Math.min(inkLoopWorldPts.length - 1, Math.floor(prog * (inkLoopWorldPts.length - 1)));
-          const curInk = projectWorldToPlugin(inkLoopWorldPts[idx]);
-          if (curInk) setCursorXY(curInk.gx, curInk.gy);
-          setCursorBadge('Shift + Drag · Circle');
+          const cur = projectWorldToPlugin(inkLoopWorldPts[idx]);
+          if (cur) setCursorXY(cur.gx, cur.gy);
+          setCursorBadge('Circle');
         }
         if (t >= 4.65 && !f.pin2) {
           f.pin2 = true;
           const p2 = projectWorldToPlugin(gapAnchor3d);
           if (p2) spawnRipple(p2.gx, p2.gy);
-          vState.callouts.push({
-            world: gapAnchor3d,
-            side: 'left',
-            dy: 50,
-            badge: '02',
-            text: '▏',
-            color: '#ff5722',
-            pulse: 0,
-          });
-          heroAnnotHdr.textContent = '3D Spatial Annotations (2)';
-          heroAnnotItems.insertAdjacentHTML('beforeend', `
-            <div class="annot-mini-row selected-view">
-              <span class="num">02</span>
-              <span id="hero-atxt-2">▏</span>
-            </div>
-          `);
+          setCursorBadge(null);
+          vState.callouts.push({ world: gapAnchor3d, side: 'left', dy: 50, badge: '02', text: '', color: '#ff5722', pulse: 0 });
         }
-        if (t >= 4.7 && t < 5.75) {
-          const chars = Math.floor(clamp((t - 4.7) / 0.95, 0, 1) * ctx.note2.length);
-          const sub = ctx.note2.slice(0, chars) + (chars < ctx.note2.length ? '▏' : '');
-          if (vState.callouts[1]) vState.callouts[1].text = sub;
-          const el2 = $('hero-atxt-2');
-          if (el2) el2.textContent = sub;
-          setCursorBadge('Typing #02…');
+        if (t >= 4.7 && t < 5.6 && vState.callouts[1]) {
+          const n = Math.floor(clamp((t - 4.7) / 0.8, 0, 1) * ctx.note2.length);
+          vState.callouts[1].text = ctx.note2.slice(0, n);
         }
 
-        if (t >= 5.8 && t < 6.35) {
-          const u = easeOutCubic((t - 5.8) / 0.5);
+        if (t >= 5.5 && !f.showSend) {
+          f.showSend = true;
+          heroSendBtn.classList.remove('hidden');
+        }
+        if (t >= 5.6 && t < 6.2) {
+          const u = easeOutCubic((t - 5.6) / 0.55);
           const p2 = projectWorldToPlugin(gapAnchor3d);
           const sBtn = getElCenterInShell(heroSendBtn);
           if (p2) setCursorXY(lerp(p2.gx, sBtn.x, u), lerp(p2.gy, sBtn.y, u));
-          setCursorBadge(null);
         }
-        if (t >= 6.35 && !f.sentAi) {
-          f.sentAi = true;
+        if (t >= 6.2 && !f.sent) {
+          f.sent = true;
           const sBtn = getElCenterInShell(heroSendBtn);
           spawnRipple(sBtn.x, sBtn.y, true);
-          setCursorBadge('Send to AI');
-          heroGesturePill.textContent = '3 · AI REBUILDING CAD & VERIFYING…';
+          heroSendBtn.classList.add('hidden');
           heroAiCard.classList.remove('hidden');
+          simCursor.classList.add('hidden');
         }
 
         if (t >= 7.4 && !f.upgraded) {
           f.upgraded = true;
-          simCursor.classList.add('hidden');
-          setCursorBadge(null);
           heroAiCard.classList.add('hidden');
-          heroAnnotDock.classList.add('hidden');
-          heroDoneBanner.classList.remove('hidden');
-          heroGesturePill.textContent = 'DONE IN 45s · 0 COLLISIONS · DRAG TO ORBIT 3D';
-          heroGesturePill.classList.add('done');
-
+          heroAgyClock.classList.add('done');
           vState.v1BeforeMode = false;
           vState.partCount = 6;
           vState.xray = true;
           vState.ink3d = null;
           setCamSpherical(0.62, 0.52, 134, [40, 9, 0]);
-
           vState.callouts = [
-            {
-              world: [10.6, 18.8, 0.0],
-              side: 'right',
-              dy: -54,
-              badge: '01',
-              text: '5.72 mm Hex Socket',
-              color: '#10b981',
-              pulse: 0,
-            },
-            {
-              world: [60.5, 19.2, 0.0],
-              side: 'left',
-              dy: 54,
-              badge: '02',
-              text: 'Dual-Lock Wheel Added',
-              color: '#10b981',
-              pulse: 0,
-            },
+            { world: [10.6, 18.8, 0.0], side: 'right', dy: -54, badge: '01', text: 'Hex socket', color: '#10b981', pulse: 0 },
+            { world: [60.5, 19.2, 0.0], side: 'left', dy: 54, badge: '02', text: 'Lock wheel', color: '#10b981', pulse: 0 },
           ];
         }
-
-        if (t >= 7.4 && t < 9.3) {
-          const p = clamp((t - 7.4) / 1.8, 0, 1);
+        if (t >= 7.4 && t < 9.2) {
+          const p = clamp((t - 7.4) / 1.7, 0, 1);
           vState.upgradeAnimProgress = p;
-          const wave = (p * 2) % 1;
-          for (const c of vState.callouts) c.pulse = wave;
-        } else if (t >= 9.3) {
+          for (const c of vState.callouts) c.pulse = (p * 2) % 1;
+        } else if (t >= 9.2) {
           vState.upgradeAnimProgress = -1;
           for (const c of vState.callouts) c.pulse = 0;
-          if (!vState.userControllingCam) {
-            setCamSpherical(0.62 + (t - 9.3) * 0.16, 0.50, 136, [40, 9, 0]);
-          }
+          if (!vState.userControllingCam) setCamSpherical(0.62 + (t - 9.2) * 0.14, 0.5, 136, [40, 9, 0]);
         }
       },
     },
