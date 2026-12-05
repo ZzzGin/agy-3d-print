@@ -712,6 +712,37 @@ function verifySingleStlPart(filePath, { plateSize = 256 } = {}) {
     warnings.push(`BOTTOM_FILLET_CURL_RISK: ${bottomCurlArea.toFixed(1)} mm^2 of >52° overhang within 1.6 mm of Z=0 (avoid bottom fillets on Z=0; use a 45° chamfer).`);
   }
 
+  // Elephant's-foot bottom-chamfer check along the Z = 0 bed-contact perimeter (skip ultra-thin shims/ears < 2 mm)
+  if (bedFaceIndices.length > 0 && dimZ >= 2.0) {
+    const bedFaceSetLocal = new Set(bedFaceIndices);
+    let totalPerimLen = 0;
+    let verticalPerimLen = 0;
+    for (const fi of bedFaceIndices) {
+      const f = faces[fi];
+      const [va, vb, vc] = f.vi;
+      for (const [p0, p1] of [[va, vb], [vb, vc], [vc, va]]) {
+        const uk = p0 < p1 ? `${p0}:${p1}` : `${p1}:${p0}`;
+        const nbs = undirectedEdgeTris.get(uk) || [];
+        const sideNb = nbs.find((nfi) => !bedFaceSetLocal.has(nfi));
+        if (sideNb === undefined) continue;
+        const c0 = vertCoords[p0], c1 = vertCoords[p1];
+        const edgeLen = Math.hypot(c1[0] - c0[0], c1[1] - c0[1]);
+        if (edgeLen < 1e-4) continue;
+        totalPerimLen += edgeLen;
+        const sn = faces[sideNb].n;
+        if (Math.abs(sn[2]) < 0.15) {
+          verticalPerimLen += edgeLen;
+        }
+      }
+    }
+    if (totalPerimLen >= 40 && verticalPerimLen / totalPerimLen >= 0.72) {
+      const pct = Math.round((verticalPerimLen / totalPerimLen) * 100);
+      warnings.push(
+        `MISSING_BOTTOM_CHAMFER: ${pct}% of Z=0 bed-contact perimeter rises vertically at 90° without a 45° elephant's-foot relief chamfer (add a 0.45–0.8 mm × 45° bottom chamfer via cad.extrudeChamfered / cad.chamferBox).`,
+      );
+    }
+  }
+
   // Check 3: Discrete Morse Local Z-Minima (Mid-Air Islands) & Steep Overhangs
   const visitedMin = new Uint8Array(vertCoords.length);
   for (let v0 = 0; v0 < vertCoords.length; v0++) {

@@ -32,7 +32,8 @@
  *   --infill 20                   Default sparse infill percentage 0..100
  *   --infill-pattern gyroid       Infill pattern: gyroid|grid|cubic|honeycomb|adaptivecubic
  *   --walls 3                     Default perimeter wall loops
- *   --brim auto                   Brim mode: auto|none|outer (default: auto)
+ *   --brim auto                   Brim mode: auto|none|outer|mouse_ear (default: auto)
+ *   --brim-gap 0                  Brim-object gap in mm (default: 0.0 for ABS/ASA/PC/PA & mouse_ear, 0.1 otherwise)
  *   --nozzle 0.4                  Nozzle diameter in mm (default: 0.4)
  *   --layer-height 0.2            Layer height in mm (default: 0.2)
  *   --xy-hole-comp 0              Slicer XY hole compensation in mm (default: 0)
@@ -771,6 +772,13 @@ function buildBambuOrcaModelSettingsXml(partRecords, plates) {
       `    <metadata key="sparse_infill_pattern" value="${xmlEscape(pr.infillPattern)}"/>`,
       `    <metadata key="brim_type" value="${xmlEscape(pr.brimType)}"/>`,
       `    <metadata key="brim_width" value="${pr.brimWidthMm}"/>`,
+      ...(pr.brimType !== 'no_brim' ? [`    <metadata key="brim_object_gap" value="${pr.brimObjectGapMm}"/>`] : []),
+      ...(pr.brimType === 'mouse_ear'
+        ? [
+            `    <metadata key="brim_ears_max_angle" value="${pr.brimEarsMaxAngle}"/>`,
+            `    <metadata key="brim_ears_detection_length" value="${pr.brimEarsDetectionLength}"/>`,
+          ]
+        : []),
       `    <metadata key="enable_support" value="${pr.enableSupport ? '1' : '0'}"/>`,
       `    <metadata key="seam_position" value="${xmlEscape(pr.seamPosition)}"/>`,
     ];
@@ -935,6 +943,7 @@ function parseCliArgs(argv) {
     infillPattern: '',
     walls: null,
     brim: 'auto',
+    brimGap: null,
     orient: 'auto',
     nozzle: 0.4,
     layerHeight: 0.2,
@@ -959,6 +968,7 @@ function parseCliArgs(argv) {
     else if (a === '--infill-pattern' && argv[i + 1]) opts.infillPattern = argv[++i];
     else if (a === '--walls' && argv[i + 1]) opts.walls = Number(argv[++i]);
     else if (a === '--brim' && argv[i + 1]) opts.brim = argv[++i];
+    else if (a === '--brim-gap' && argv[i + 1]) opts.brimGap = Number(argv[++i]);
     else if (a === '--orient' && argv[i + 1]) opts.orient = argv[++i];
     else if (a === '--nozzle' && argv[i + 1]) opts.nozzle = Number(argv[++i]);
     else if (a === '--layer-height' && argv[i + 1]) opts.layerHeight = Number(argv[++i]);
@@ -974,21 +984,27 @@ function parseCliArgs(argv) {
   return opts;
 }
 
-function resolveBrimSetting(brimMode, matInfo, meshSizeMm, explicitBrimWidth) {
+function resolveBrimSetting(brimMode, matInfo, meshSizeMm, explicitBrimWidth, explicitBrimGap) {
   const mode = String(brimMode || 'auto').toLowerCase().trim();
+  const defaultGap = (matInfo.shrinkagePct >= 0.65 || mode === 'mouse_ear' || mode === 'ears') ? 0 : 0.1;
+  const brimObjectGapMm = Number.isFinite(explicitBrimGap) ? explicitBrimGap : defaultGap;
+
   if (mode === 'none' || mode === 'no_brim' || mode === 'off' || mode === '0') {
-    return { brimType: 'no_brim', brimWidthMm: 0 };
+    return { brimType: 'no_brim', brimWidthMm: 0, brimObjectGapMm: 0.1 };
+  }
+  if (mode === 'mouse_ear' || mode === 'mouse-ear' || mode === 'mouseear' || mode === 'ears') {
+    return { brimType: 'mouse_ear', brimWidthMm: explicitBrimWidth ?? 12, brimObjectGapMm };
   }
   if (mode === 'outer' || mode === 'outer_only' || mode === 'on') {
-    return { brimType: 'outer_only', brimWidthMm: explicitBrimWidth ?? (matInfo.brimWidthMm || 5) };
+    return { brimType: 'outer_only', brimWidthMm: explicitBrimWidth ?? (matInfo.brimWidthMm || 5), brimObjectGapMm };
   }
   // Auto: enable outer brim for high-shrinkage materials OR tall slender parts (`H / min(W,D) >= 2.2`)
   const minFootprint = Math.max(1e-3, Math.min(meshSizeMm[0], meshSizeMm[1]));
   const slender = meshSizeMm[2] >= 35 && (meshSizeMm[2] / minFootprint) >= 2.2;
   if (matInfo.brimDefault === 'outer_only' || slender) {
-    return { brimType: 'outer_only', brimWidthMm: explicitBrimWidth ?? (matInfo.brimWidthMm || 5) };
+    return { brimType: 'outer_only', brimWidthMm: explicitBrimWidth ?? (matInfo.brimWidthMm || 5), brimObjectGapMm };
   }
-  return { brimType: 'no_brim', brimWidthMm: 0 };
+  return { brimType: 'no_brim', brimWidthMm: 0, brimObjectGapMm: 0.1 };
 }
 
 function main() {
@@ -1053,12 +1069,16 @@ function main() {
     const infillPct = pCfg.infill !== undefined ? Number(pCfg.infill) : defaultInfill;
     const wallLoops = pCfg.walls !== undefined ? Number(pCfg.walls) : defaultWalls;
     const infillPattern = pCfg.infillPattern || defaultInfillPattern;
-    const { brimType, brimWidthMm } = resolveBrimSetting(
+    const explicitGap = pCfg.brimObjectGapMm ?? spec.brimObjectGapMm ?? cli.brimGap;
+    const { brimType, brimWidthMm, brimObjectGapMm } = resolveBrimSetting(
       pCfg.brim ?? defaultBrimMode,
       matInfo,
       mesh.sizeMm,
       pCfg.brimWidthMm,
+      explicitGap,
     );
+    const brimEarsMaxAngle = Number(pCfg.brimEarsMaxAngle ?? spec.brimEarsMaxAngle ?? 125);
+    const brimEarsDetectionLength = Number(pCfg.brimEarsDetectionLength ?? spec.brimEarsDetectionLength ?? 1);
     const enableSupport = Boolean(pCfg.support ?? spec.support ?? false);
     const seamPosition = pCfg.seamPosition || spec.seamPosition || 'aligned';
     const xyHoleCompMm = Number(pCfg.xyHoleCompMm ?? spec.xyHoleCompMm ?? cli.xyHoleComp ?? 0);
@@ -1091,6 +1111,9 @@ function main() {
       wallLoops,
       brimType,
       brimWidthMm,
+      brimObjectGapMm,
+      brimEarsMaxAngle,
+      brimEarsDetectionLength,
       enableSupport,
       seamPosition,
       xyHoleCompMm,

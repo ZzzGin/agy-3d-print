@@ -46,15 +46,27 @@ against these core FDM invariants:
    so bores print vertically (`0°` overhang, true circles, continuous XY hoop
    loops). Never print thin pins/shafts (`H/D > 2.5`) vertically—lay them flat
    on `Z = 0` with a **flat D-cut bottom**.
-2. **Anti-Warping & First Layer (`防翘边、大底面切分断丝与消除大象脚`)**:
+2. **Anti-Warping, Mouse Ears & First-Layer Chamfer (`防翘边、鼠耳助粘与消除大象脚`)**:
    - Round outer `Z = 0` footprint corners (`R >= 3–8 mm`);
    - When strength and underside aesthetics permit, **subdivide large `Z = 0`
      bottom surfaces (`span > 80 mm`)** using `1.0–1.6 mm` deep `45°`
      stress-relief grooves or segmented contact pads (`35–50 mm` islands) to
      break up long continuous shrinking filament strands;
-   - Use a `0.4–0.6 mm × 45°` **bottom chamfer** (never a bottom fillet on
-     `Z = 0`!) to prevent curling and elephant's foot jamming; prefer
-     `1.6–3.2 mm` walls + ribs over thick solid slabs.
+   - **Mandatory `Z = 0` Elephant's-Foot Relief Chamfer (`底面接触面必加 45° 倒角`)**:
+     Every `Z = 0` bed-contacting perimeter, mating slot, and bore edge MUST
+     carry a true **`45°` bottom chamfer** (`0.45–0.6 mm` for `PLA/PETG/TPU`;
+     **`0.6–0.8 mm`** for high-bed-temp `ABS/ASA/PC` @ `100–110°C`) via
+     `cad.extrudeChamfered` / `cad.chamferBox` / `cad.chamferCylinder` (never a
+     bottom fillet on `Z = 0`, and never unchamfered `90°` vertical walls on
+     mating bases); prefer `1.6–3.2 mm` walls + ribs over thick solid slabs;
+   - **Mouse Ears on Warp-Prone Tips & Corners (`易翘边尖角/窄翼端头加鼠耳`)**:
+     For tall narrow fins/tails (`width < 12 mm, H >= 25 mm`, e.g. rear
+     wall-anchor blades), tapered tips, and long L/U-bracket corners (especially
+     in `ABS/ASA/PC/PA`), increase bed-contact anchor area with **Mouse Ears** —
+     prefer slicer-native **`brim_type="mouse_ear"` + `brim_object_gap=0.0 mm`**
+     in `.3mf` (`pack_3mf_plate.mjs --brim mouse_ear --brim-gap 0`) to keep STLs
+     assembly-clean, or use `cad.mouseEar(x, y, { diameter: 18, height: 0.4 })`
+     for sacrificial tear-off discs when targeting generic slicers.
 3. **Zero-Support Geometry (`免支撑与水滴侧孔`)**: Keep overhangs `<= 45°–50°`
    from vertical; crown horizontal side bores (`Ø > 4 mm`) with a **`45°`
    teardrop / gothic arch** so tops never droop; keep flat straight bridges
@@ -113,7 +125,7 @@ against these core FDM invariants:
   **Injected `cad` toolkit ([lib/fdm_cad.mjs](lib/fdm_cad.mjs))**:
   - **Core `manifold-3d` CSG**: `M` (`Manifold`: `cube`, `cylinder`, `sphere`, `union`, `difference`, `intersection`, `hull`, `extrude`, `revolve`, `levelSet`, `.add`, `.subtract`, `.intersect`, `.translate`, `.rotate`, `.scale`, `.mirror`, `.warp`, `.trimByPlane`), `CS` (`CrossSection`: `square`, `circle`, `ofPolygons`, `hull`, `offset`, `.extrude`, `.revolve`).
   - **FDM 2D Profiles**: `roundedRect(w, d, r)`, `slot2d(length, width)`, `teardrop2d(r, { flatTop })`, `dCutCircle2d(r, { flatFraction })`, `regularPolygon2d(n, size, { acrossFlats })`.
-  - **FDM 3D Primitives**: `chamferBox(w, d, h, { r, bottom, top })`, `chamferCylinder(r, h, { bottom, top })`, `extrudeBeveled(cs, h, { bottom, top })`, `teardropHole(r, length, { axis })`, `dCutShaft(r, length, { axis, endChamfer })`, `counterboreBridge(dHead, headDepth, dShaft, totalH)`, `hexNutPocket(acrossFlats, depth, { clearance })`, `reliefGrooves(w, d, { pitch, width, depth })`.
+  - **FDM 3D Primitives**: `chamferBox(w, d, h, { r, bottom, top })`, `chamferCylinder(r, h, { bottom, top })`, `extrudeChamfered(cs, h, { bottom, top })` (true `45°` concave-safe perimeter bevel, zero stair steps!), `extrudeBeveled(cs, h, { bottom, top })`, `mouseEar(x, y, { diameter, height })`, `teardropHole(r, length, { axis })`, `dCutShaft(r, length, { axis, endChamfer })`, `counterboreBridge(dHead, headDepth, dShaft, totalH)`, `hexNutPocket(acrossFlats, depth, { clearance })`, `reliefGrooves(w, d, { pitch, width, depth })`.
   - **Hybrid Sculpted Meshes & Utilities**: `fromCustomMesh(positions, triangles)` (feed crease-aligned sculpted/helical meshes into `Manifold` for watertight boolean cutouts!), `clearances` / `getMaterialClearances(mat)`, `sitOnZ0(m)`, `measure(m)`, `exportStl(m, '01_part.stl')`.
   - **Optional External CAD**: Only use `build123d` / `CadQuery` / `OpenSCAD` if already installed in the user's environment and specifically requested (e.g., when `.step` output or complex variable-radius B-Rep fillets are needed).
 - Export every distinct printable object as a **single unified 2-manifold solid**

@@ -85,18 +85,49 @@ peeling torque at perimeter corners on `Z = 0`.
 3. **Avoid Thick Solid Slabs (`防厚实心底板收缩`)**:
    - Prefer `2.4–4.0 mm` shells paired with stiffening ribs (`加强筋`) over solid
      `8–15 mm` blocks, which store massive internal thermal shrinkage torque.
-4. **Elephant's Foot Relief Chamfer (`消除首层大象脚`)**:
-   - First-layer squish flares `Z = 0..0.4 mm` outward by `0.15–0.25 mm`,
-     jamming tight slots, bores, and mating edges that touch the bed.
-   - Add a **`0.4–0.6 mm × 45°` chamfer** on outer `Z = 0` edges and on any
-     mating bore/slot entrance at `Z = 0`.
-5. **NEVER Put Bottom Fillets on `Z = 0` (`底边严禁倒圆角防卷边`)**:
+4. **Mandatory `Z = 0` Elephant's-Foot Relief Chamfer (`底面接触面必加 45° 防象脚倒角`)**:
+   - First-layer squish flares `Z = 0..0.4 mm` outward by `0.15–0.30 mm` (even
+     stronger on high-bed-temp `ABS/ASA/PC` @ `100–110°C`), jamming tight slots,
+     bores, dovetails, and mating bases that touch the bed.
+   - **Rule**: Add a **true `45°` bottom chamfer** on **ALL `Z = 0`
+     bed-contacting edges** (outer perimeter, inner slots, mating bore mouths,
+     and pad edges):
+     - **`0.45–0.60 mm × 45°`** for `PLA / PETG / TPU`;
+     - **`0.60–0.80 mm × 45°`** for `ABS / ASA / PC / PA` (high bed temp
+       `100–110°C`).
+   - Always use **`cad.extrudeChamfered(cs, h, { bottom: 0.5 })`** (true `45°`
+     bevel with zero horizontal stair-steps), `cad.chamferBox`, or
+     `cad.chamferCylinder` instead of raw vertical `cs.extrude(h)` on `Z = 0`.
+5. **Mouse Ears on Warp-Prone Tips, Narrow Fins & High-Aspect Corners (`易翘边尖角/窄翼端头加鼠耳`)**:
+   - Tall narrow fins/tails (`width < 12 mm, H >= 25 mm`, e.g., thin rear
+     wall-anchor tails), tapered shoehorn tips, and far corners of long
+     L/U-brackets (`L > 80 mm`) concentrate vertical thermal contraction right
+     onto a tiny bed-contact footprint — especially in **`ABS / ASA / PC / PA`**
+     with `4–5` walls (nearly 100% solid plastic!). Even a tiny `0.2–0.3 mm`
+     corner lift causes the nozzle to squish upper layers into a visible
+     **bilateral outward bulge** on both wall faces.
+   - **Solution — Add Mouse Ears (`鼠耳助粘圆片`) to increase local contact area**:
+     - **First choice (assembly-clean) — Slicer-Native Mouse Ears in `.3mf`**:
+       Use `pack_3mf_plate.mjs --brim mouse_ear --brim-gap 0` (writes
+       `brim_type="mouse_ear"`, `brim_width=10–15 mm`, `brim_object_gap="0"` in
+       Bambu Studio / OrcaSlicer `model_settings.config`). Setting **`0.0 mm`
+       brim-object gap** on `ABS/ASA/PC/PA` is critical—the default `0.1 mm`
+       gap lets warping tips peel cleanly off the brim while the brim stays on
+       the plate!
+     - **Alternative — Sacrificial CAD Mouse Ears (`cad.mouseEar`)**: When
+       targeting generic slicers without native mouse-ear brims, union a
+       `0.40 mm` (2-layer) × `Ø 16–22 mm` tear-off disc (`cad.mouseEar(x, y,
+       { diameter: 18, height: 0.40 })`) onto the warp-prone tip at `Z = 0`
+       (trim off cleanly with a deburring tool after printing; note that
+       CAD-baked ears should be omitted or noted if they intrude into tight
+       walkthrough clearances).
+6. **NEVER Put Bottom Fillets on `Z = 0` (`底边严禁倒圆角防卷边`)**:
    - A fillet tangent to `Z = 0` starts at a `0°` horizontal overhang (`80°+`
      from vertical on the first layers), causing severe upward curling (`卷边`),
      rough scarring, and nozzle collisions.
    - Always use a **`45°` chamfer** on `Z = 0` (optionally transitioning into a
      fillet above the `45°` zone: *Chamfer-then-Fillet*).
-6. **Tip-Over & Bed-Contact Stability (`防撞倒稳定比`)**:
+7. **Tip-Over & Bed-Contact Stability (`防撞倒稳定比`)**:
    - Keep `part_height_Z / min(bed_span_X, bed_span_Y) <= 3.0` and ensure true
      `Z = 0` flat contact area is substantial (never rest a part on a line or
      point).

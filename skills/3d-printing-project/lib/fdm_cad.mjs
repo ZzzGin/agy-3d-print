@@ -252,55 +252,134 @@ export async function initCad(options = {}) {
   }
 
   /**
-   * Extrude any 2D CrossSection along Z=0..height with optional 45° bottom/top edge relief.
-   * For convex sections uses exact hull; for arbitrary concave/holed sections uses crisp
-   * layered 45° inset bevels so interior cutouts are preserved cleanly.
+   * Extrude any 2D CrossSection along Z=0..height with TRUE smooth 45° bottom (elephant's-foot
+   * relief) and/or top chamfers — zero booleans, zero horizontal stair steps, zero slivers!
+   * Works on arbitrary convex, concave, and holed 2D profiles by warping exact Z-division rings.
    */
-  function extrudeBeveled(cs, height, { bottom = 0, top = 0, bevelSteps = 3, centerZ = false } = {}) {
+  function extrudeChamfered(cs, height, { bottom = 0.5, top = 0, centerZ = false } = {}) {
     const b = Math.max(0, Math.min(bottom, height * 0.45));
     const t = Math.max(0, Math.min(top, (height - b) * 0.9));
-    const parts = [];
-    const eps = 0.005;
 
-    if (b > 1e-4) {
-      const steps = Math.max(1, Math.round(bevelSteps));
-      const dz = b / steps;
-      for (let i = 0; i < steps; i++) {
-        const inset = b * (1 - (i + 0.5) / steps);
-        const layerCs = cs.offset(-inset, 'Miter', 2);
-        if (!layerCs.isEmpty()) {
-          parts.push(layerCs.extrude(dz + eps).translate([0, 0, i * dz]));
+    if (b <= 1e-4 && t <= 1e-4) {
+      return cs.extrude(height, 0, 0, [1, 1], centerZ);
+    }
+
+    // Build exact inward miter-offset vector map for every boundary vertex of cs (outer CCW & hole CW)
+    const normMap = new Map();
+    const vKey2d = (x, y) => `${Math.round(x * 1e4)},${Math.round(y * 1e4)}`;
+
+    for (const poly of cs.toPolygons()) {
+      const n = poly.length;
+      if (n < 3) continue;
+      // Inward normal (pointing INTO solid): for CCW outer loop (-dy, dx); for CW hole loop (-dy, dx) ALSO points INTO solid!
+      const edgeNorms = new Array(n);
+      for (let i = 0; i < n; i++) {
+        const a = poly[i];
+        const bPt = poly[(i + 1) % n];
+        const dx = bPt[0] - a[0];
+        const dy = bPt[1] - a[1];
+        const l = Math.hypot(dx, dy);
+        edgeNorms[i] = l > 1e-9 ? [-dy / l, dx / l] : [0, 0];
+      }
+      for (let i = 0; i < n; i++) {
+        // Walk backward/forward past any zero-length edge
+        let iPrev = (i - 1 + n) % n;
+        let iCurr = i;
+        const nPrev = edgeNorms[iPrev];
+        const nCurr = edgeNorms[iCurr];
+        let mx = nPrev[0] + nCurr[0];
+        let my = nPrev[1] + nCurr[1];
+        const ml = Math.hypot(mx, my);
+        let inVec;
+        if (ml < 1e-5) {
+          inVec = nCurr;
+        } else {
+          mx /= ml;
+          my /= ml;
+          const cosHalf = Math.max(0.45, mx * nCurr[0] + my * nCurr[1]);
+          const scale = Math.min(2.0, 1 / cosHalf);
+          inVec = [mx * scale, my * scale];
         }
-        layerCs.delete();
+        normMap.set(vKey2d(poly[i][0], poly[i][1]), inVec);
       }
     }
 
-    const midH = height - b - t;
-    if (midH > 1e-4) {
-      parts.push(cs.extrude(midH + (t > 1e-4 ? eps : 0)).translate([0, 0, b]));
-    }
+    // manifold-3d extrude(h, nDiv) creates nDiv+1 Z-segments (nDiv+2 rings):
+    //   nDiv = 2 -> 4 rings (0, 1/3, 2/3, 1) for both bottom & top chamfers
+    //   nDiv = 1 -> 3 rings (0, 1/2, 1) for single chamfer
+    const hasB = b > 1e-4;
+    const hasT = t > 1e-4;
+    const nDiv = hasB && hasT ? 2 : 1;
+    const raw = cs.extrude(height, nDiv);
+    const epsZ = height * 1e-4;
 
-    if (t > 1e-4) {
-      const steps = Math.max(1, Math.round(bevelSteps));
-      const dz = t / steps;
-      for (let i = 0; i < steps; i++) {
-        const inset = t * ((i + 0.5) / steps);
-        const layerCs = cs.offset(-inset, 'Miter', 2);
-        if (!layerCs.isEmpty()) {
-          parts.push(layerCs.extrude(dz + (i < steps - 1 ? eps : 0)).translate([0, 0, height - t + i * dz]));
+    const warped = raw.warp((v) => {
+      const z = v[2];
+      const frac = z / height;
+      const inVec = normMap.get(vKey2d(v[0], v[1]));
+      if (hasB && hasT) {
+        // Rings at frac = 0, 1/3, 2/3, 1 -> map to Z = 0, b, height-t, height
+        if (frac < 0.16) {
+          v[2] = 0;
+          if (inVec) { v[0] += inVec[0] * b; v[1] += inVec[1] * b; }
+        } else if (frac < 0.50) {
+          v[2] = b;
+        } else if (frac < 0.84) {
+          v[2] = height - t;
+        } else {
+          v[2] = height;
+          if (inVec) { v[0] += inVec[0] * t; v[1] += inVec[1] * t; }
         }
-        layerCs.delete();
+      } else if (hasB) {
+        // Rings at frac = 0, 0.5, 1 -> map to Z = 0, b, height
+        if (frac < 0.25) {
+          v[2] = 0;
+          if (inVec) { v[0] += inVec[0] * b; v[1] += inVec[1] * b; }
+        } else if (frac < 0.75) {
+          v[2] = b;
+        } else {
+          v[2] = height;
+        }
+      } else {
+        // Only top bevel: rings at frac = 0, 0.5, 1 -> map to Z = 0, height-t, height
+        if (frac < 0.25) {
+          v[2] = 0;
+        } else if (frac < 0.75) {
+          v[2] = height - t;
+        } else {
+          v[2] = height;
+          if (inVec) { v[0] += inVec[0] * t; v[1] += inVec[1] * t; }
+        }
       }
-    }
+      if (Math.abs(v[2]) < epsZ) v[2] = 0;
+    });
+    raw.delete();
 
-    let solid = parts.length === 1 ? parts[0] : Manifold.union(parts);
-    if (parts.length > 1) parts.forEach((p) => p.delete());
     if (centerZ) {
-      const shifted = solid.translate([0, 0, -height * 0.5]);
-      solid.delete();
-      solid = shifted;
+      const shifted = warped.translate([0, 0, -height * 0.5]);
+      warped.delete();
+      return shifted;
     }
-    return solid;
+    return warped;
+  }
+
+  /**
+   * Backward-compatible alias for `extrudeChamfered` (now produces true smooth 45° chamfers
+   * with zero horizontal overhang stair-steps!).
+   */
+  function extrudeBeveled(cs, height, { bottom = 0, top = 0, centerZ = false } = {}) {
+    return extrudeChamfered(cs, height, { bottom, top, centerZ });
+  }
+
+  /**
+   * Sacrificial 2-layer break-off anti-warping Mouse Ear disc (`Z = 0 .. height`) placed at
+   * `(x, y)` to boost local bed adhesion on narrow/tapered tips and sharp L/U corners.
+   * Prefer slicer-native `--brim mouse_ear --brim-gap 0` in `.3mf` when keeping STLs clean.
+   */
+  function mouseEar(x = 0, y = 0, { diameter = 18, height = 0.40, segs = 36 } = {}) {
+    const r = Math.max(3.0, diameter * 0.5);
+    const h = Math.max(0.20, height);
+    return Manifold.cylinder(h, r, r, segs).translate([x, y, 0]);
   }
 
   /**
@@ -585,7 +664,9 @@ export async function initCad(options = {}) {
     // 3D FDM helpers
     chamferBox,
     chamferCylinder,
+    extrudeChamfered,
     extrudeBeveled,
+    mouseEar,
     teardropHole,
     dCutShaft,
     counterboreBridge,

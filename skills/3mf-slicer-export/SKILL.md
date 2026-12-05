@@ -75,7 +75,16 @@ Inspect the project's parametric CAD script(s), STL part geometries, and the tar
 3. **(C) Design-Driven Specialized Settings (`因为设计结构原因的特化设置`)**:
    Identify whether part geometry warrants per-object slicing overrides, such as:
    - **Structural Load Reinforcement**: Increasing walls/infill (`4–5 walls, 35–50% infill`) on load-bearing pins, C-clamps, gears, or cantilever snap-hooks;
-   - **Slender-Part Adhesion Brim**: Adding a `4–5 mm` outer brim (`outer_only`) on tall narrow parts (`H / min(W,D) >= 2.2`) or warp-prone footprints;
+   - **Slender-Part & Warp-Prone Tip Adhesion (`鼠耳 & 0 间距裙边`)**:
+     - On tall narrow fins/tails (`width < 12 mm, H >= 25 mm`, e.g. rear
+       wall-anchor blades), tapered tips, or sharp/long corners (`L > 80 mm`),
+       enable **`brim: "mouse_ear"`** (`10–15 mm` ear radius, `brim_ears_max_angle=125`)
+       or an **`8 mm` `outer_only` brim** with **`brimObjectGapMm: 0.0`** on
+       `ABS/ASA/PC/PA` (the slicer default `0.1 mm` gap lets high-shrinkage
+       corners detach right off the brim!).
+     - Ensure `Z = 0` bed-contact faces carry a **`0.45–0.8 mm × 45°` bottom
+       elephant's-foot chamfer** (especially `0.6–0.8 mm` when raising bed temp
+       to `105–110°C` for ABS/ASA!).
    - **Unavoidable Overhang Supports** (`enableSupport: true` on specific parts) or **Multi-Plate Separation** (by material, height, or partial-reprint archiving).
 
 ---
