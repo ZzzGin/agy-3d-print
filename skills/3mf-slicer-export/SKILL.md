@@ -1,197 +1,176 @@
 ---
 name: 3mf-slicer-export
 description: >-
-  Printer- and material-aware .3mf build-plate generation workflow: first look up
-  the target 3D printer's hardware specs (build volume, kinematics, enclosure,
-  keep-out zones, native slicer ecosystem), evaluate material-driven tolerance
-  changes and machine/design-specific specialized settings, confirm any CAD
-  redesign or specialized settings with the user first, and package brand-tailored
-  .3mf files (Bambu Lab, Prusa, OrcaSlicer, Creality, Cura) via pack_3mf_plate.mjs.
-  Activate whenever the user clicks Generate 3MF Build Plate in the Print Plate
-  tab or asks to generate, configure, or update a .3mf file.
+  Universal geometry-only .3mf build-plate placement and manual slicer checklist
+  workflow: verify target printer hardware specs (bed dimensions, kinematics,
+  enclosure, keep-out zones), check whether the chosen filament requires any CAD
+  tolerance update (confirming CAD changes with the user first), arrange
+  printable parts cleanly onto geometry-only .3mf plate(s) via pack_3mf_plate.mjs
+  (with zero brand-specific slicer config overrides and clean per-plate files for
+  multi-plate layouts), and output a tailored Manual Slicer Settings Checklist
+  with reasons. Activate whenever the user clicks Generate 3MF Build Plate in the
+  Print Plate tab or asks to arrange a build plate / export a .3mf file.
 ---
 
-# 3MF Slicer Export & Material Tolerance Workflow
+# Geometry-Only 3MF Build-Plate Placement & Manual Slicer Checklist Workflow
 
-Whenever the user requests a `.3mf` build plate (from the **Print Plate** setup modal
-with **Printer**, **Filament Material**, and optional **Additional Notes**, or directly
-in chat), execute these **5 steps** in order—never blindly pack STLs with hardcoded
-defaults, and **never silently redesign the CAD model or apply specialized settings
-without confirming with the user first**!
+Whenever the user requests a `.3mf` build plate (from the **Print Plate** setup
+modal with **Printer**, **Filament Material**, and optional **Additional Notes**,
+or directly in chat), follow these **4 steps** in order.
+
+> **Core Architecture Rule — Pure Geometry Placement, Zero Slicer Config Injection**:
+> Desktop slicers (`Bambu Studio`, `OrcaSlicer`, `PrusaSlicer`, `Creality Print`,
+> `Cura`) diverge sharply on `.3mf` process metadata enums (e.g., `mouse_ear` vs.
+> `painted` brim ears) and non-standard multi-plate coordinate extensions, and
+> advanced slicing optimizations require interactive **Slice Preview** inspection.
+> Therefore:
+> 1. **Never inject brand-specific slicer settings XMLs** into `.3mf`—`pack_3mf_plate.mjs`
+>    outputs **100% pure 3MF Core geometry placement** (`Z = 0`, strictly inside
+>    `[0..bedW, 0..bedD]`, plus separate `plate_1.3mf .. plate_N.3mf` files when
+>    spanning multiple plates so no object ever spills out of bounds!).
+> 2. **Always provide a tailored Manual Slicer Settings Checklist with reasons**
+>    (drawing on material physics + [../fdm-slicer-optimization/SKILL.md](../fdm-slicer-optimization/SKILL.md))
+>    so the user can apply only the settings they want on top of their own
+>    calibrated printer & filament presets.
 
 Read [references/printer_and_brand_3mf_guide.md](references/printer_and_brand_3mf_guide.md)
-for verified printer specs, material clearance matrices, and brand `.3mf` schemas.
+for verified printer bed sizes, kinematics, and material clearance tables, and
+read [../fdm-slicer-optimization/SKILL.md](../fdm-slicer-optimization/SKILL.md)
+when compiling the manual slicer settings checklist.
 
 ---
 
-## Step 1: Query & Verify Printer Hardware Parameters (`先查打印机参数与生态`)
+## Step 1: Query & Verify Printer Hardware Parameters (`先查打印机尺寸与运动学`)
 
 1. **Check Printer Specs**:
    - Look up the user's printer in [references/printer_and_brand_3mf_guide.md](references/printer_and_brand_3mf_guide.md).
    - **Mandatory `search_web` lookup when uncertain**: If the printer model is not
-     listed, is a newly released or specialized machine (e.g., `Bambu Lab H2D / H2C / H3C`
-     dual-nozzle overlap vs. single-nozzle volume, `Prusa CORE One`, custom Voron /
-     RatRig / IDEX / toolchanger), or the user's notes mention special hardware
-     (custom nozzle `0.2 / 0.6 / 0.8 mm`, AMS / CFS / MMU3), call `search_web` to
-     confirm:
-     - Exact printable **`W × D × H` (`mm`)** and any **keep-out / cutter exclusion
-       zones** (e.g., Bambu X1/P1 front-left `20×30 mm` cutter corner, H2D left/right
-       nozzle travel limits);
+     listed, is newly released (e.g., `Bambu Lab H2D / H2C / H3C`, `Prusa CORE One L`,
+     custom Voron / RatRig / toolchanger), or user notes mention special hardware
+     (`0.2 / 0.6 / 0.8 mm` nozzle, AMS / CFS / MMU3), call `search_web` to confirm:
+     - Exact printable **`W × D × H` (`mm`)** and any **physical keep-out zones**
+       (e.g., Bambu X1/P1 front-left `20×30 mm` cutter corner);
      - **Kinematics**: `CoreXY` vs. **`Bed-Slinger`** (bed-slingers oscillate along
-       **Y**, where tall/oblong parts benefit from aligning their long axis with **Y**);
-     - **Chamber / Bed Temp Limits**: Enclosed/heated vs. open-frame (`A1 mini` max
-       bed `80°C`; open-frame printers warp badly on medium/large `ABS / ASA / PC / PA`);
-     - **Native Brand Slicer Ecosystem**:
-       - `bambu` → Bambu Studio (`Bambu Lab X1 / P1 / A1 / H2`)
-       - `prusa` → PrusaSlicer (`Prusa MK4S / CORE One / MK3S+ / MINI+ / XL`)
-       - `creality` → Creality Print / Orca (`Creality K2 / K1 / Ender-3`)
-       - `orca` → OrcaSlicer / Qidi / Elegoo / Anycubic (`Voron, Qidi, Elegoo, Anycubic, FlashForge`)
-       - `cura` → UltiMaker Cura (`UltiMaker S3 / S5`)
+       **Y**, so tall/oblong parts `H >= 30 mm` or `H/W >= 1.35` benefit from
+       `90°` Z rotation to align their long axis parallel to **Y**);
+     - **Chamber / Bed Temp Limits**: Enclosed/heated vs. open-frame (`A1 mini`
+       max bed `80°C`; open-frame machines warp severely on large `ABS / ASA / PC / PA`).
 
 ---
 
-## Step 2: Evaluate Material Clearances & Machine/Design Specializations (`评估材料公差与机器/结构特化项`)
+## Step 2: Audit Material-Driven CAD Clearances (`校核材料公差 — 仅改模型时需先确认`)
 
-Inspect the project's parametric CAD script(s), STL part geometries, and the target
-**Printer + Filament Material + Additional Notes** across three dimensions:
+Inspect the project's parametric CAD script (`model.mjs`) mating clearances against
+the target **Filament Material** (`0.4 mm` nozzle baseline):
+- **`PLA / PLA+ / Matte`**: Press `0.04–0.07 mm` · Snug `0.08–0.12 mm` · Guided Slide `0.12–0.16 mm` · Print-in-Place `0.20–0.25 mm`
+- **`PETG / PETG-HF`**: Press `0.05–0.08 mm` · Snug `0.10–0.14 mm` · Guided Slide `0.16–0.20 mm` (`+0.04 mm` anti-stiction relief vs. PLA) · PiP `0.25–0.30 mm`
+- **`ABS / ASA`**: Press `0.06–0.10 mm` · Snug `0.12–0.16 mm` · Guided Slide `0.16–0.22 mm` · PiP `0.25–0.32 mm` + `0.7%–1.0%` thermal shrinkage check on parts `> 40 mm` mating with COTS metal hardware
+- **`PA-CF / PETG-CF / PPA-CF`**: Press `0.05–0.08 mm` · Snug `0.09–0.13 mm` · Guided Slide `0.15–0.20 mm` (**zero elastic flex** — `<= 0.02 mm` interference cracks bosses)
+- **`PC` / Unfilled `PA`**: Snug `0.12–0.18 mm` · Guided Slide `0.18–0.25 mm` + shrinkage check
+- **`TPU 95A / 90A`**: **Retention sleeves/grips/boots require negative interference (`-0.35 to -0.15 mm/side`)** so TPU stretches tightly instead of falling off
+- **Hex Caps, Snap Medallions & Zero Double-Dipping (`禁止叠加孔补偿`)**: Verify friction-held hex bolt/nut caps use crush ribs (`mode: 'cap'`, base `<= +0.05 mm/side`) and plastic cover medallions use slotted spring collets (`snapColletPlug`) rather than loose `clearSnug` cavities. When `model.mjs` already applies material clearances, **keep slicer `XY hole compensation = 0.0 mm`** in the Manual Slicer Checklist—adding `+0.06..0.10 mm` in the slicer double-expands hex sockets and makes every screw/nut cap fall off!
+- **Nozzle modifier**: `+0.03 to +0.05 mm/side` if using a `0.6 mm` or `0.8 mm` nozzle.
 
-1. **(A) Material-Driven CAD / Tolerance Redesign (`因材料特性导致的模型/公差重新设计`)**:
-   Compare existing CAD mating clearances against the target filament (`0.4 mm` nozzle baseline):
-   - **`PLA / PLA+ / Matte`**: Press `0.04–0.07 mm` · Snug `0.08–0.12 mm` · Guided Slide `0.12–0.16 mm` · Print-in-Place `0.20–0.25 mm`
-   - **`PETG / PETG-HF`**: Press `0.05–0.08 mm` · Snug `0.10–0.14 mm` · Guided Slide `0.16–0.20 mm` (`+0.04 mm` anti-stiction/stringing relief vs. PLA) · PiP `0.25–0.30 mm`
-   - **`ABS / ASA`**: Press `0.06–0.10 mm` · Snug `0.12–0.16 mm` · Guided Slide `0.16–0.22 mm` · PiP `0.25–0.32 mm` + **`0.7%–1.0%` global thermal shrinkage** check on parts `> 40 mm` mating with real COTS hardware
-   - **`PA-CF / PETG-CF / PPA-CF`**: Press `0.05–0.08 mm` · Snug `0.09–0.13 mm` · Guided Slide `0.15–0.20 mm` (**zero elastic flex** — `<= 0.02 mm` interference cracks bosses)
-   - **`PC` / Unfilled `PA`**: Snug `0.12–0.18 mm` · Guided Slide `0.18–0.25 mm` + global shrinkage compensation
-   - **`TPU 95A / 90A`**: **Retention sleeves/grips/boots require negative interference (`-0.35 to -0.15 mm/side`)** so TPU stretches tightly instead of falling off
-   - **Nozzle modifier**: `+0.03 to +0.05 mm/side` if using a `0.6 mm` or `0.8 mm` nozzle.
-
-2. **(B) Machine-Specific Specialized Settings (`针对不同机器的特化设置`)**:
-   Identify whether this printer/material pairing calls for machine-specific adjustments beyond standard baseline placement (`3 walls, 20% gyroid, no brim, compact layout`), such as:
-   - **Bed-Slinger Y-Axis Anti-Wobble Orientation**: Rotating tall/oblong parts (`H >= 30 mm` or `H/W >= 1.35`) parallel to **Y** on `A1`, `A1 mini`, `MK4S`, `MINI+`, `Ender-3`, `Neptune 4`;
-   - **Open-Frame + High-Shrinkage Mitigation**: Adding an outer brim (`5–6 mm`), recommending a draft shield / enclosure, or suggesting `PETG/PLA+` when `ABS/ASA/PC/PA` is selected on an open-frame machine;
-   - **Keep-Out / Multi-Tool / Spool Constraints**: Shifting clear of Bambu X1/P1 front-left cutter zone, constraining dual-nozzle `H2D` overlap width, or external-spool routing for soft `TPU` (instead of AMS/CFS);
-   - **Slicer-Level Compensation**: Setting `xyHoleCompMm` / `xyContourCompMm` or higher wall/infill defaults (`4 walls / 25%` for `ABS/ASA/PA-CF/PC`).
-
-3. **(C) Design-Driven Specialized Settings (`因为设计结构原因的特化设置`)**:
-   Identify whether part geometry warrants per-object slicing overrides, such as:
-   - **Structural Load Reinforcement**: Increasing walls/infill (`4–5 walls, 35–50% infill`) on load-bearing pins, C-clamps, gears, or cantilever snap-hooks;
-   - **Slender-Part & Warp-Prone Tip Adhesion (`鼠耳 & 0 间距裙边`)**:
-     - On tall narrow fins/tails (`width < 12 mm, H >= 25 mm`, e.g. rear
-       wall-anchor blades), tapered tips, or sharp/long corners (`L > 80 mm`),
-       enable **`brim: "mouse_ear"`** (`10–15 mm` ear radius, `brim_ears_max_angle=125`)
-       or an **`8 mm` `outer_only` brim** with **`brimObjectGapMm: 0.0`** on
-       `ABS/ASA/PC/PA` (the slicer default `0.1 mm` gap lets high-shrinkage
-       corners detach right off the brim!).
-     - Ensure `Z = 0` bed-contact faces carry a **`0.45–0.8 mm × 45°` bottom
-       elephant's-foot chamfer** (especially `0.6–0.8 mm` when raising bed temp
-       to `105–110°C` for ABS/ASA!).
-   - **Unavoidable Overhang Supports** (`enableSupport: true` on specific parts) or **Multi-Plate Separation** (by material, height, or partial-reprint archiving).
+**Confirmation Rule**:
+- **ONLY pause to confirm with the user if `model.mjs` CAD geometry / tolerances need to be modified** for the chosen material (unless the user already requested it). Never silently alter CAD files!
+- **Do NOT pause to ask confirmation for slicer settings** (walls, infill, brim/mouse ears, speeds, or modifiers): because `.3mf` is pure geometry placement, proceed directly to pack the plate and list all recommended slicer settings in Step 4 for the user to apply on demand!
 
 ---
 
-## Step 3: Mandatory User Confirmation Gate (`向用户确认公差重设计与特化设置 — 必做确认门槛`)
+## Step 3: Execute Pure Geometry Build-Plate Placement (`运行纯几何基础摆盘`)
 
-**CRITICAL HUMAN-IN-THE-LOOP RULE**:
-Whenever your Step 2 audit proposes **ANY** of the following (that the user did **not**
-already explicitly request in their Additional Notes / chat message):
-1. **Modifying CAD geometry / assembly tolerances due to the chosen material** (`因材料导致模型/公差重新设计`), OR
-2. **Applying machine-specific specialized settings** (`针对不同机器的特化设置`), OR
-3. **Applying design-driven specialized settings** (`因为设计结构原因做的特别设置`),
-
-**DO NOT modify CAD files or generate the specialized `.3mf` yet!** Pause and confirm
-with the user first:
-- Present a concise, scannable breakdown of:
-  - **Proposed CAD / Tolerance Redesign** (if any): which mating part(s), current vs.
-    proposed clearance (`mm/side`) or shrinkage scale, and why the material requires it;
-  - **Proposed Machine / Design Specializations** (if any): exact printer-specific
-    orientation/brim/compensation and/or per-part structural overrides (`walls`, `infill`,
-    `brim`, `supports`, `multi-plate split`) and why;
-- Use `ask_question` when offering structured choices (for example:
-  1. *(Recommended)* Apply both the material tolerance CAD update and specialized `.3mf` settings,
-  2. Keep existing CAD geometry unchanged and apply only the specialized `.3mf` settings,
-  3. Keep existing CAD geometry and pack `.3mf` with standard baseline settings only),
-  or ask concisely in plain text when it is a single yes/no confirmation.
-- **When you CAN proceed directly without pausing**:
-  - The user already answered your confirmation prompt, OR
-  - Their Additional Notes already explicitly asked for those exact changes, OR
-  - Existing CAD clearances already fit the target material (`e.g. PLA` model exported
-    for `PLA` on an enclosed CoreXY) AND no special machine/design overrides beyond
-    standard baseline settings (`3 walls, 20% gyroid, no brim`) are needed.
-
----
-
-## Step 4: Execute Confirmed CAD Updates (If Approved) & Package Brand `.3mf`
-
-1. **If the user approved CAD / tolerance updates**:
-   - Update the parametric CAD script, re-export affected `3d-output/stl/*.stl`, and
-     run `verify_stl_project.mjs` to ensure `0` manifold or collision regressions.
-2. **Check existing `.3mf` before overwriting**:
-   - If `<project-root>/3d-output/project.3mf` was previously saved by Bambu Studio /
-     OrcaSlicer with custom painted AMS slots, preserve their plate/extruder mapping and
-     remind the user to close any stale open slicer window (**Don't Save**) before reopening.
-3. **Run [scripts/pack_3mf_plate.mjs](scripts/pack_3mf_plate.mjs)** matching the user's
-   confirmed choices (note: if the user declined specializations, pass explicit baseline
-   flags `--orient compact --brim none --walls 3 --infill 20` so no unapproved auto-brim
-   or Y-rotation is forced!):
+1. If the user approved a CAD tolerance update in Step 2, update `model.mjs`,
+   re-export `3d-output/stl/*.stl`, and verify with `verify_stl_project.mjs` first.
+2. Run [scripts/pack_3mf_plate.mjs](scripts/pack_3mf_plate.mjs) to arrange all
+   printable parts (COTS hardware STLs `cots_*.stl` or `printable: false` are
+   excluded automatically):
 
 ```bash
-# Baseline standard pack (or pass --orient auto / --brim outer / --spec spec.json as confirmed)
 node <skill-dir>/scripts/pack_3mf_plate.mjs <project-root>/3d-output \
   --printer "Bambu Lab P1S" \
-  --brand auto \
   --material PETG \
-  --infill 20 \
-  --infill-pattern gyroid \
-  --walls 3 \
-  --brim none \
-  --orient compact
+  --orient auto
 ```
 
-Or with a full JSON spec (`--spec <scratch-dir>/plate_spec.json`) for confirmed per-part
-overrides:
+Or pass `--spec <scratch-dir>/plate_spec.json` when custom part copy counts
+(`qty`), multi-material plate grouping, or explicit `(x, y, rotZ)` coordinates
+are needed:
 
 ```json
 {
-  "printer": "Prusa MK4S",
-  "brand": "prusa",
-  "bed": [250, 210, 220],
-  "orient": "y-align",
-  "nozzleMm": 0.4,
-  "layerHeightMm": 0.2,
-  "material": "ASA",
-  "infill": 25,
-  "infillPattern": "gyroid",
-  "walls": 4,
-  "brim": "outer",
-  "notes": "Confirmed: Y-axis alignment + 5mm brim + reinforced locking pin",
+  "printer": "Bambu Lab A1 mini",
+  "bed": [180, 180, 180],
+  "orient": "auto",
+  "material": "PETG",
+  "notes": "2x locking pins, Y-axis bed-slinger alignment",
   "parts": {
-    "01_clamp_frame.stl": { "qty": 1, "material": "ASA", "infill": 25, "walls": 4 },
-    "02_keeper_jaw.stl": { "qty": 1, "material": "ASA", "infill": 30, "walls": 4 },
-    "03_locking_pin.stl": { "qty": 2, "material": "ASA", "infill": 45, "walls": 5 }
+    "01_clamp_frame.stl": { "qty": 1, "material": "PETG" },
+    "02_keeper_jaw.stl": { "qty": 1, "material": "PETG" },
+    "03_locking_pin.stl": { "qty": 2, "material": "PETG" }
   }
 }
 ```
 
-What `pack_3mf_plate.mjs` writes automatically by brand:
-- **`bambu` / `orca` / `creality`**: `Metadata/model_settings.config` with per-object
-  `wall_loops`, `sparse_infill_density`, `sparse_infill_pattern`, `brim_type`,
-  `brim_width`, `enable_support`, `seam_position`, `extruder`, optional
-  `xy_hole_compensation` / `xy_contour_compensation`, and multi-plate `<plate>` blocks.
-- **`prusa`**: `Metadata/Slic3r_PE_model.config` with per-object `perimeters`,
-  `fill_density`, `fill_pattern`, `brim_width`, `support_material`, `seam_position`,
-  `xy_size_compensation`, and `<volume>` `extruder`.
+**Multi-Plate Out-of-Bounds Prevention**:
+- Single-plate layout (`1` plate): writes `<project-root>/3d-output/project.3mf`
+  with all parts centered inside `[0..bedW, 0..bedD]`.
+- Multi-plate layout (`N > 1` plates): in addition to `project.3mf` (used by the
+  Antigravity Print Plate viewer), `pack_3mf_plate.mjs` automatically writes
+  **`plate_1.3mf`, `plate_2.3mf`, ..., `plate_N.3mf`**, each containing a single
+  plate strictly within `[0..bedW, 0..bedD]` so opening any plate in Bambu Studio,
+  OrcaSlicer, PrusaSlicer, or Cura never places objects outside the bed!
 
 ---
 
-## Step 5: Concise Summary & Print Plate Preview Pill
+## Step 4: Output Tailored Manual Slicer Checklist (With Reasons) & Viewer Pill
 
-Once `3d-output/project.3mf` is generated, reply concisely with:
-1. **Printer & Brand Profile**: Verified build volume, brand `.3mf` format written
-   (`Bambu Studio`, `PrusaSlicer`, `OrcaSlicer`, etc.), and applied process parameters
-   (`walls`, `infill % + pattern`, `brim`, `orientation`, filament `g / m`).
-2. **Applied Tolerance & Hardware Notes**: Confirm which CAD clearance updates or
-   specialized settings were applied (or kept at standard baseline per user choice), plus
-   any key hardware reminder (e.g., external spool for soft `TPU`, hardened nozzle for `-CF`).
+After generating the geometry-only `.3mf`, consult
+[../fdm-slicer-optimization/SKILL.md](../fdm-slicer-optimization/SKILL.md) and
+reply concisely with:
+
+1. **Plate Placement Summary**:
+   - Printer bed volume (`W × D × H mm`), plate count, part placement / Y-axis
+     orientation notes, estimated filament (`g / m`), and clickable file links
+     (if `N > 1` plates, explicitly link `plate_1.3mf`, `plate_2.3mf`, ... and
+     remind the user to open each `plate_K.3mf` individually—or click **Open
+     Plate K in Slicer** in the viewer—and choose *"Load geometry only"* if
+     prompted by Bambu Studio).
+2. **Manual Slicer Settings Checklist (`手动切片设定建议清单 — 按需输入及原因`)**:
+   Analyze the actual parts, material, and printer, and list **only the relevant**
+   manual settings grouped cleanly by UI section, **explaining the reason (`原因`)
+   for every item**:
+   - **Global Process (`全局工艺 — Quality / Strength / Speed / Others`)**:
+     - Recommended `Wall loops`, `Top/Bottom shell layers`, `Sparse infill % + pattern`
+       (or Mode B Lean Shell if batch-printing cups/shells);
+     - **`First layer speed → 30 mm/s`** (+ `+0.1 mm` `Elephant foot compensation`
+       if adding squish; or nudging `First layer line width` if concentric circular
+       bottoms try to start center-out instead of outside-in);
+     - **`Avoid crossing walls → Enabled (Max detour 200)`** if parts have inner
+       bores/cavities, and **`Concentric`** surface pattern if parts are circular;
+     - **Outer-wall speed equalization**: uncheck **`Slow down for overhangs`**
+       globally (especially on Matte/Silk/dark filaments to prevent gloss banding);
+     - **Anti-warping Brim / Mouse Ears** (if high-shrinkage `ABS/ASA/PC/PA` or
+       slender fins/corners): state exact slicer UI steps—e.g., in Bambu Studio set
+       `Brim type = Painted` + click toolbar **`Brim Ears`** (`Brim-object gap = 0.0 mm`
+       for ABS/ASA); in OrcaSlicer select `Brim type = Mouse ear`.
+   - **Filament & Printer (`耗材与机器设置`)**:
+     - Uncheck `Cooling → Slow printing down for better layer cooling` for uniform
+       wall gloss (unless printing tiny `< 10 mm` spires); set `Extruder → Z hop when retracted = 0 mm`
+       on rigid parts to cut stringing and print time; plus material/hardware notes
+       (e.g., `Aux Fan = 0%` + shrinkage `%` for `ABS/ASA`, external spool + `<= 3.5 mm³/s`
+       for soft `TPU`, hardened nozzle for `-CF`).
+   - **Per-Object / Shape Modifiers (`局部对象或几何修改器 — 按需添加`)**:
+     - Call out specific high-stress parts (e.g., pins/clamps needing `4–5 walls, 40% infill`),
+       floating internal cavities needing a **`Rectilinear` Cylinder support-pillar
+       modifier + local `Slow down for overhangs = ON`** (instead of fragile
+       `Lightning infill`), or curved internal overhangs needing a Sphere modifier
+       (reminding the user that **the bottom-most modifier in the Object List has
+       highest priority**).
+   - **Slice Preview 30-Second Check (`切片预览终检`)**:
+     - Check `Speed` color view for uniform outer-wall speed; zoom into visible top
+       surfaces and nudge `Top surface line width` (`0.35–0.38 mm ± 0.02 mm`) if
+       needed to turn scratchy **single-dot extrusions** into tiny triangles; rotate
+       `1°–3°` around Z if circular seams scatter.
 3. **Clickable Print Plate Pill**:
    ```markdown
    [Open Print Plate](sidecar://antigravity-3d-print/stl_viewer/?project=/absolute/path/to/<project-root>/3d-output&tab=plate)

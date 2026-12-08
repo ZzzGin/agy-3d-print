@@ -9,7 +9,7 @@
     "build:cad": "node -e \"import('node:fs').then(fs=>{fs.mkdirSync('skills/3d-printing-project/lib/vendor',{recursive:true});fs.copyFileSync('node_modules/manifold-3d/manifold.js','skills/3d-printing-project/lib/vendor/manifold.mjs');fs.copyFileSync('node_modules/manifold-3d/manifold.wasm','skills/3d-printing-project/lib/vendor/manifold.wasm');fs.copyFileSync('node_modules/manifold-3d/LICENSE','skills/3d-printing-project/lib/vendor/LICENSE');})\"",
     "build": "npm run build:viewer && npm run build:sdk && npm run build:cad",
     "watch": "esbuild sidecars/stl_viewer/src/main.js --bundle --format=iife --target=es2020 --outfile=sidecars/stl_viewer/public/bundle.js --watch",
-    "check": "node --check sidecars/stl_viewer/main.mjs && node --check skills/3d-printing-project/lib/fdm_cad.mjs && node --check skills/3d-printing-project/scripts/run_cad.mjs && npm run build"
+    "check": "node --check sidecars/stl_viewer/main.mjs && node --check sidecars/stl_viewer/public/sdk-walkthrough.js && node --check skills/3d-printing-project/lib/fdm_cad.mjs && node --check skills/3d-printing-project/scripts/run_cad.mjs && node --check skills/3d-printing-project/scripts/verify_stl_project.mjs && node --check skills/3d-printing-project/scripts/pack_3mf_plate.mjs && node --check skills/3d-printing-project/scripts/render_walkthrough_frames.mjs && npm run build"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",

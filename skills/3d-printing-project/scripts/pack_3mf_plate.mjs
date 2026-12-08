@@ -1,51 +1,41 @@
 #!/usr/bin/env node
 /**
- * Brand-Aware Multi-Plate 3MF Build-Plate Packer & Filament Estimator (`pack_3mf_plate.mjs`)
+ * Universal Geometry-Only 3MF Build-Plate Arranger & Filament Estimator (`pack_3mf_plate.mjs`)
  *
- * Packages printable `.stl` parts in `<project>/3d-output/stl/` into a slicer-ready
- * `<project>/3d-output/project.3mf` archive tailored to the target printer brand
- * (Bambu Studio, OrcaSlicer, PrusaSlicer, Creality Print, UltiMaker Cura) with
- * kinematics-aware orientation, material process defaults, and filament estimates.
+ * Places printable `.stl` parts in `<project>/3d-output/stl/` onto clean, 100% standard
+ * geometry-only `.3mf` build plate(s) (`<project>/3d-output/project.3mf`, plus individual
+ * `plate_1.3mf .. plate_N.3mf` when spanning multiple plates so no object ever spills
+ * outside `[0..bedW, 0..bedD]` in any desktop slicer).
  *
- * Features:
- *   - Hardware-aware printer database (build volume `W × D × H`, CoreXY vs. Bed-Slinger
- *     kinematics, open vs. enclosed chamber, max bed temp, Bambu X1/P1 cutter keep-out)
- *   - Bed-slinger smart orientation: aligns tall/oblong parts with the Y axis to prevent wobble
- *   - Brand-native per-object slicer metadata:
- *       * `bambu` / `orca` / `creality`: `Metadata/model_settings.config` (`wall_loops`,
- *         `sparse_infill_density`, `sparse_infill_pattern`, `brim_type`, `brim_width`,
- *         `enable_support`, `seam_position`, `extruder`, `xy_hole/contour_compensation`)
- *       * `prusa`: `Metadata/Slic3r_PE_model.config` (`perimeters`, `fill_density`,
- *         `fill_pattern`, `brim_width`, `support_material`, `seam_position`, `extruder`)
- *   - Material-specific defaults & engineering advisories (shrinkage, enclosure, AMS/TPU, `-CF`)
- *   - Physics-accurate shell + sparse infill filament estimation (`grams` & `1.75 mm meters`)
- *   - Zero external npm dependencies (Node built-in `node:zlib` raw deflate + CRC32 ZIP)
+ * Design Principle — Pure Geometry Placement, Zero Brand Slicer Overrides:
+ *   - Does NOT inject `Metadata/model_settings.config`, `Metadata/Slic3r_PE_model.config`,
+ *     `brim_type="mouse_ear"`, or per-object wall/infill/support XMLs that cause cross-slicer
+ *     warnings or clobber user presets across Bambu Studio, OrcaSlicer, PrusaSlicer, and Cura.
+ *   - Performs pure geometric placement (`Z = 0` seating, `[0..bedW, 0..bedD]` centering,
+ *     COTS hardware exclusion, Bambu X1/P1 cutter corner keep-out, and bed-slinger Y-axis
+ *     anti-wobble `90°` Z rotation) + physics-based filament `grams / meters` estimation.
+ *   - Manual slicer settings (walls, infill, mouse ears, speed equalization, first-layer
+ *     tuning, and local shape modifiers) are presented to the user as an explanatory checklist.
  *
  * Usage:
  *   node pack_3mf_plate.mjs <path/to/3d-output> [options]
  *
  * Options:
- *   --printer "Bambu Lab P1S"     Printer model name (default: "Bambu Lab P1S")
- *   --brand auto                  Slicer ecosystem: auto|bambu|orca|prusa|creality|cura|generic
+ *   --printer "Bambu Lab P1S"     Printer model name for bed size & kinematics (default: "Bambu Lab P1S")
  *   --bed 256x256x256             Explicit build volume WxDxH in mm (overrides preset)
- *   --material PETG               Default filament: PLA, PETG, ASA, ABS, TPU, PA-CF, PC, PA
- *   --infill 20                   Default sparse infill percentage 0..100
- *   --infill-pattern gyroid       Infill pattern: gyroid|grid|cubic|honeycomb|adaptivecubic
- *   --walls 3                     Default perimeter wall loops
- *   --brim auto                   Brim mode: auto|none|outer|mouse_ear (default: auto)
- *   --brim-gap 0                  Brim-object gap in mm (default: 0.0 for ABS/ASA/PC/PA & mouse_ear, 0.1 otherwise)
- *   --nozzle 0.4                  Nozzle diameter in mm (default: 0.4)
- *   --layer-height 0.2            Layer height in mm (default: 0.2)
- *   --xy-hole-comp 0              Slicer XY hole compensation in mm (default: 0)
- *   --xy-contour-comp 0           Slicer XY contour compensation in mm (default: 0)
+ *   --material PETG               Target filament for weight estimation & hardware advisories
+ *   --infill 20                   Baseline sparse infill % for filament estimation only (0..100)
+ *   --walls 3                     Baseline wall loops for filament estimation only
+ *   --orient auto                 Orientation mode: auto|compact|y-align (default: auto)
+ *   --nozzle 0.4                  Nozzle diameter in mm for estimation & advisories (default: 0.4)
  *   --gap 8                       Minimum XY gap between parts in mm (default: 8)
  *   --margin 8                    Build-plate perimeter keep-out margin in mm
- *   --notes "..."                 Optional user notes recorded in plate metadata
- *   --spec <spec.json>            JSON spec for per-part qty, material, infill, walls, or XY poses
+ *   --notes "..."                 Optional user notes recorded in plate preview metadata
+ *   --spec <spec.json>            JSON spec for per-part qty, material grouping, or explicit XY poses
  *   --out <file.3mf>              Output .3mf path (default: <3d-output>/project.3mf)
  */
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
-import { basename, extname, join, resolve } from 'node:path';
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
 
@@ -700,11 +690,16 @@ function xmlEscape(s) {
 }
 
 // ---------------------------------------------------------------------------
-// 5. Brand-Tailored 3MF XML & Slicer Metadata Builders
+// 5. Pure Geometry-Only 3MF Core XML Builder (Zero Brand Slicer Overrides)
 // ---------------------------------------------------------------------------
-function build3mfXml(projectTitle, partRecords, plates, bedW, printerProfile) {
-  const plateStrideX = bedW + 30;
-  const objXml = partRecords.map((pr) => {
+/**
+ * Builds a clean, universal 3MF Core `3D/3dmodel.model` XML where every `<build><item>`
+ * lies strictly within `[0..bedW, 0..bedD]` on `Z = 0`.
+ * Never shifts secondary plates outside `[0..bedW, 0..bedD]` (which causes out-of-bounds
+ * placement in Bambu Studio / PrusaSlicer / Cura when opened as geometry-only 3MF).
+ */
+function buildGeometryOnly3mfXml(title, resourcePartRecords, buildItems) {
+  const objXml = resourcePartRecords.map((pr) => {
     const vLines = pr.mesh.vertices
       .map(([x, y, z]) => `          <vertex x="${x.toFixed(4)}" y="${y.toFixed(4)}" z="${z.toFixed(4)}" />`)
       .join('\n');
@@ -725,25 +720,21 @@ function build3mfXml(projectTitle, partRecords, plates, bedW, printerProfile) {
     ].join('\n');
   }).join('\n');
 
-  const itemLines = [];
-  plates.forEach((plate, pIdx) => {
-    const xPlateOffset = pIdx * plateStrideX;
-    for (const inst of plate.items) {
-      const rad = (inst.rotZ * Math.PI) / 180;
-      const c = Number(Math.cos(rad).toFixed(6));
-      const s = Number(Math.sin(rad).toFixed(6));
-      const tx = (xPlateOffset + inst.bedX).toFixed(3);
-      const ty = inst.bedY.toFixed(3);
-      const tf = `${c} ${s} 0 ${-s} ${c} 0 0 0 1 ${tx} ${ty} 0`;
-      itemLines.push(`    <item objectid="${inst.objectId}" transform="${tf}" printable="1" />`);
-    }
+  const itemLines = buildItems.map((inst) => {
+    const rad = (inst.rotZ * Math.PI) / 180;
+    const c = Number(Math.cos(rad).toFixed(6));
+    const s = Number(Math.sin(rad).toFixed(6));
+    const tx = inst.bedX.toFixed(3);
+    const ty = inst.bedY.toFixed(3);
+    const tf = `${c} ${s} 0 ${-s} ${c} 0 0 0 1 ${tx} ${ty} 0`;
+    return `    <item objectid="${inst.objectId}" transform="${tf}" />`;
   });
 
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">',
-    `  <metadata name="Title">${xmlEscape(projectTitle)}</metadata>`,
-    `  <metadata name="Application">Antigravity 3D Print (${xmlEscape(printerProfile.slicerFamily)})</metadata>`,
+    `  <metadata name="Title">${xmlEscape(title)}</metadata>`,
+    '  <metadata name="Application">Antigravity 3D Print (Geometry Placement)</metadata>',
     `  <metadata name="CreationDate">${new Date().toISOString().slice(0, 10)}</metadata>`,
     '  <resources>',
     objXml,
@@ -752,133 +743,6 @@ function build3mfXml(projectTitle, partRecords, plates, bedW, printerProfile) {
     ...itemLines,
     '  </build>',
     '</model>',
-  ].join('\n');
-}
-
-/**
- * Bambu Studio / OrcaSlicer / Creality Print `Metadata/model_settings.config`.
- * Embeds clean per-object process overrides (`wall_loops`, `sparse_infill_density`,
- * `sparse_infill_pattern`, `brim_type`, `brim_width`, `enable_support`, `seam_position`,
- * `extruder`, `xy_hole/contour_compensation`) and multi-plate assignments without
- * overwriting the user's calibrated machine G-code or AMS K-factor profiles.
- */
-function buildBambuOrcaModelSettingsXml(partRecords, plates) {
-  const objBlocks = partRecords.map((pr) => {
-    const metaLines = [
-      `    <metadata key="name" value="${xmlEscape(pr.fileName)}"/>`,
-      `    <metadata key="extruder" value="${pr.extruder}"/>`,
-      `    <metadata key="wall_loops" value="${pr.wallLoops}"/>`,
-      `    <metadata key="sparse_infill_density" value="${pr.infillPct}%"/>`,
-      `    <metadata key="sparse_infill_pattern" value="${xmlEscape(pr.infillPattern)}"/>`,
-      `    <metadata key="brim_type" value="${xmlEscape(pr.brimType)}"/>`,
-      `    <metadata key="brim_width" value="${pr.brimWidthMm}"/>`,
-      ...(pr.brimType !== 'no_brim' ? [`    <metadata key="brim_object_gap" value="${pr.brimObjectGapMm}"/>`] : []),
-      ...(pr.brimType === 'mouse_ear'
-        ? [
-            `    <metadata key="brim_ears_max_angle" value="${pr.brimEarsMaxAngle}"/>`,
-            `    <metadata key="brim_ears_detection_length" value="${pr.brimEarsDetectionLength}"/>`,
-          ]
-        : []),
-      `    <metadata key="enable_support" value="${pr.enableSupport ? '1' : '0'}"/>`,
-      `    <metadata key="seam_position" value="${xmlEscape(pr.seamPosition)}"/>`,
-    ];
-    if (Math.abs(pr.xyHoleCompMm) > 1e-6) {
-      metaLines.push(`    <metadata key="xy_hole_compensation" value="${pr.xyHoleCompMm}"/>`);
-    }
-    if (Math.abs(pr.xyContourCompMm) > 1e-6) {
-      metaLines.push(`    <metadata key="xy_contour_compensation" value="${pr.xyContourCompMm}"/>`);
-    }
-    metaLines.push(`    <metadata face_count="${pr.mesh.triangles.length}"/>`);
-    metaLines.push(
-      `    <part id="${pr.objectId}" subtype="normal_part">`,
-      `      <metadata key="name" value="${xmlEscape(pr.fileName)}"/>`,
-      '      <metadata key="matrix" value="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"/>',
-      `      <mesh_stat face_count="${pr.mesh.triangles.length}" edges_fixed="0" degenerate_facets="0" facets_removed="0" facets_reversed="0" backwards_edges="0"/>`,
-      '    </part>',
-    );
-    return [`  <object id="${pr.objectId}">`, ...metaLines, '  </object>'].join('\n');
-  }).join('\n');
-
-  let globalInstIdx = 0;
-  const plateBlocks = plates.map((pl, idx) => {
-    const instXml = pl.items.map((it) => {
-      const id = ++globalInstIdx;
-      return [
-        '    <model_instance>',
-        `      <metadata key="object_id" value="${it.objectId}"/>`,
-        `      <metadata key="instance_id" value="${it.copyIndex}"/>`,
-        `      <metadata key="identify_id" value="${id}"/>`,
-        '    </model_instance>',
-      ].join('\n');
-    }).join('\n');
-    return [
-      '  <plate>',
-      `    <metadata key="plater_id" value="${idx + 1}"/>`,
-      `    <metadata key="plater_name" value="${xmlEscape(pl.name)}"/>`,
-      '    <metadata key="locked" value="false"/>',
-      instXml,
-      '  </plate>',
-    ].join('\n');
-  }).join('\n');
-
-  return [
-    '<?xml version="1.0" encoding="UTF-8"?>',
-    '<config>',
-    objBlocks,
-    plateBlocks,
-    '</config>',
-  ].join('\n');
-}
-
-/**
- * PrusaSlicer `Metadata/Slic3r_PE_model.config` per-object process overrides.
- * Applies `perimeters`, `fill_density`, `fill_pattern`, `brim_width`, `support_material`,
- * `seam_position`, `xy_size_compensation`, and `<volume>` extruder assignments cleanly
- * onto the user's active Prusa printer profile without clobbering machine G-code.
- */
-function buildPrusaModelConfigXml(partRecords) {
-  const prusaPatternMap = {
-    gyroid: 'gyroid',
-    grid: 'grid',
-    cubic: 'cubic',
-    adaptivecubic: 'adaptivecubic',
-    honeycomb: 'honeycomb',
-    rectilinear: 'rectilinear',
-  };
-
-  const objBlocks = partRecords.map((pr) => {
-    const triLastId = Math.max(0, pr.mesh.triangles.length - 1);
-    const fillPattern = prusaPatternMap[String(pr.infillPattern).toLowerCase()] || 'gyroid';
-    const metaLines = [
-      `    <metadata type="object" key="name" value="${xmlEscape(pr.fileName)}"/>`,
-      `    <metadata type="object" key="perimeters" value="${pr.wallLoops}"/>`,
-      `    <metadata type="object" key="fill_density" value="${pr.infillPct}%"/>`,
-      `    <metadata type="object" key="fill_pattern" value="${xmlEscape(fillPattern)}"/>`,
-      `    <metadata type="object" key="brim_width" value="${pr.brimWidthMm}"/>`,
-      `    <metadata type="object" key="support_material" value="${pr.enableSupport ? '1' : '0'}"/>`,
-      `    <metadata type="object" key="seam_position" value="${xmlEscape(pr.seamPosition)}"/>`,
-    ];
-    if (Math.abs(pr.xyContourCompMm) > 1e-6) {
-      metaLines.push(`    <metadata type="object" key="xy_size_compensation" value="${pr.xyContourCompMm}"/>`);
-    }
-    return [
-      `  <object id="${pr.objectId}" instances_count="${Math.max(1, pr.qty)}">`,
-      ...metaLines,
-      `    <volume firstid="0" lastid="${triLastId}">`,
-      `      <metadata type="volume" key="name" value="${xmlEscape(pr.fileName)}"/>`,
-      '      <metadata type="volume" key="volume_type" value="ModelPart"/>',
-      '      <metadata type="volume" key="matrix" value="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"/>',
-      `      <metadata type="volume" key="extruder" value="${pr.extruder}"/>`,
-      '    </volume>',
-      '  </object>',
-    ].join('\n');
-  }).join('\n');
-
-  return [
-    '<?xml version="1.0" encoding="UTF-8"?>',
-    '<config>',
-    objBlocks,
-    '</config>',
   ].join('\n');
 }
 
@@ -984,34 +848,11 @@ function parseCliArgs(argv) {
   return opts;
 }
 
-function resolveBrimSetting(brimMode, matInfo, meshSizeMm, explicitBrimWidth, explicitBrimGap) {
-  const mode = String(brimMode || 'auto').toLowerCase().trim();
-  const defaultGap = (matInfo.shrinkagePct >= 0.65 || mode === 'mouse_ear' || mode === 'ears') ? 0 : 0.1;
-  const brimObjectGapMm = Number.isFinite(explicitBrimGap) ? explicitBrimGap : defaultGap;
-
-  if (mode === 'none' || mode === 'no_brim' || mode === 'off' || mode === '0') {
-    return { brimType: 'no_brim', brimWidthMm: 0, brimObjectGapMm: 0.1 };
-  }
-  if (mode === 'mouse_ear' || mode === 'mouse-ear' || mode === 'mouseear' || mode === 'ears') {
-    return { brimType: 'mouse_ear', brimWidthMm: explicitBrimWidth ?? 12, brimObjectGapMm };
-  }
-  if (mode === 'outer' || mode === 'outer_only' || mode === 'on') {
-    return { brimType: 'outer_only', brimWidthMm: explicitBrimWidth ?? (matInfo.brimWidthMm || 5), brimObjectGapMm };
-  }
-  // Auto: enable outer brim for high-shrinkage materials OR tall slender parts (`H / min(W,D) >= 2.2`)
-  const minFootprint = Math.max(1e-3, Math.min(meshSizeMm[0], meshSizeMm[1]));
-  const slender = meshSizeMm[2] >= 35 && (meshSizeMm[2] / minFootprint) >= 2.2;
-  if (matInfo.brimDefault === 'outer_only' || slender) {
-    return { brimType: 'outer_only', brimWidthMm: explicitBrimWidth ?? (matInfo.brimWidthMm || 5), brimObjectGapMm };
-  }
-  return { brimType: 'no_brim', brimWidthMm: 0, brimObjectGapMm: 0.1 };
-}
-
 function main() {
   const cli = parseCliArgs(process.argv.slice(2));
   if (!cli.targetDir) {
     console.error(
-      'Usage: node pack_3mf_plate.mjs <path/to/3d-output> [--printer "Bambu Lab P1S"] [--brand auto] [--material PETG] [--infill 20] [--walls 3] [--spec spec.json]',
+      'Usage: node pack_3mf_plate.mjs <path/to/3d-output> [--printer "Bambu Lab P1S"] [--material PETG] [--orient auto] [--spec spec.json]',
     );
     process.exit(1);
   }
@@ -1038,7 +879,6 @@ function main() {
     ? spec.walls
     : (Number.isFinite(cli.walls) ? cli.walls : defaultMatInfo.defaultWalls);
   const defaultInfillPattern = spec.infillPattern || cli.infillPattern || defaultMatInfo.infillPattern || 'gyroid';
-  const defaultBrimMode = spec.brim || cli.brim || 'auto';
   const orientMode = spec.orient || cli.orient || 'auto';
   const nozzleMm = Number.isFinite(spec.nozzleMm) ? spec.nozzleMm : cli.nozzle;
   const layerHeightMm = Number.isFinite(spec.layerHeightMm) ? spec.layerHeightMm : cli.layerHeight;
@@ -1048,16 +888,56 @@ function main() {
     : (Number.isFinite(cli.margin) ? cli.margin : printerProfile.marginMm);
   const userNotes = String(spec.notes ?? cli.notes ?? '').trim();
 
-  const stlFiles = readdirSync(stlDir)
+  const allStlFiles = readdirSync(stlDir)
     .filter((n) => !n.startsWith('.') && extname(n).toLowerCase() === '.stl')
     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
 
-  if (!stlFiles.length) {
+  if (!allStlFiles.length) {
     console.error(`No .stl files found in ${stlDir}`);
     process.exit(1);
   }
 
+  // Detect non-printable COTS hardware STLs from `cots_*` prefix, `project.html` `parts` (`printable: false` / `cots: true`), or `--spec`
+  const htmlCotsFiles = new Set();
+  const htmlPrintableFiles = new Set();
+  const htmlPath = join(outDir, 'project.html');
+  if (existsSync(htmlPath)) {
+    try {
+      const htmlText = readFileSync(htmlPath, 'utf-8');
+      for (const m of htmlText.matchAll(/\{[^{}]*?\bfile\s*:\s*['"](?:\.\/)?(?:stl\/)?([^'"]+\.stl)['"][^{}]*?\}/gi)) {
+        const objSrc = m[0];
+        const fName = basename(m[1]);
+        if (/\bprintable\s*:\s*false\b/i.test(objSrc) || /\bcots\s*:\s*true\b/i.test(objSrc)) {
+          htmlCotsFiles.add(fName);
+        } else {
+          htmlPrintableFiles.add(fName);
+        }
+      }
+    } catch {}
+  }
+
   const partSpecs = spec.parts || {};
+  const excludedCotsFiles = [];
+  const stlFiles = allStlFiles.filter((fileName) => {
+    const pCfg = partSpecs[fileName] || partSpecs[basename(fileName, '.stl')] || {};
+    if (pCfg.printable === true) return true;
+    const isCots =
+      pCfg.printable === false ||
+      pCfg.cots === true ||
+      /^cots[_-]/i.test(fileName) ||
+      (htmlCotsFiles.has(fileName) && !htmlPrintableFiles.has(fileName));
+    if (isCots) {
+      excludedCotsFiles.push(fileName);
+      return false;
+    }
+    return true;
+  });
+
+  if (!stlFiles.length) {
+    console.error(`No printable .stl files found in ${stlDir} (excluded ${excludedCotsFiles.length} COTS hardware STL(s)).`);
+    process.exit(1);
+  }
+
   const extruderSlotByMatKey = new Map();
 
   const partRecords = stlFiles.map((fileName, idx) => {
@@ -1069,20 +949,6 @@ function main() {
     const infillPct = pCfg.infill !== undefined ? Number(pCfg.infill) : defaultInfill;
     const wallLoops = pCfg.walls !== undefined ? Number(pCfg.walls) : defaultWalls;
     const infillPattern = pCfg.infillPattern || defaultInfillPattern;
-    const explicitGap = pCfg.brimObjectGapMm ?? spec.brimObjectGapMm ?? cli.brimGap;
-    const { brimType, brimWidthMm, brimObjectGapMm } = resolveBrimSetting(
-      pCfg.brim ?? defaultBrimMode,
-      matInfo,
-      mesh.sizeMm,
-      pCfg.brimWidthMm,
-      explicitGap,
-    );
-    const brimEarsMaxAngle = Number(pCfg.brimEarsMaxAngle ?? spec.brimEarsMaxAngle ?? 125);
-    const brimEarsDetectionLength = Number(pCfg.brimEarsDetectionLength ?? spec.brimEarsDetectionLength ?? 1);
-    const enableSupport = Boolean(pCfg.support ?? spec.support ?? false);
-    const seamPosition = pCfg.seamPosition || spec.seamPosition || 'aligned';
-    const xyHoleCompMm = Number(pCfg.xyHoleCompMm ?? spec.xyHoleCompMm ?? cli.xyHoleComp ?? 0);
-    const xyContourCompMm = Number(pCfg.xyContourCompMm ?? spec.xyContourCompMm ?? cli.xyContourComp ?? 0);
 
     let extruder = Number(pCfg.extruder || 0);
     if (!extruder) {
@@ -1109,15 +975,6 @@ function main() {
       infillPct,
       infillPattern,
       wallLoops,
-      brimType,
-      brimWidthMm,
-      brimObjectGapMm,
-      brimEarsMaxAngle,
-      brimEarsDetectionLength,
-      enableSupport,
-      seamPosition,
-      xyHoleCompMm,
-      xyContourCompMm,
       mesh,
       unitEstimate: est,
       placements: Array.isArray(pCfg.placements) ? pCfg.placements : null,
@@ -1146,8 +1003,6 @@ function main() {
         infillPct: pr.infillPct,
         infillPattern: pr.infillPattern,
         wallLoops: pr.wallLoops,
-        brimType: pr.brimType,
-        brimWidthMm: pr.brimWidthMm,
         w: pr.mesh.sizeMm[0],
         d: pr.mesh.sizeMm[1],
         h: pr.mesh.sizeMm[2],
@@ -1204,6 +1059,10 @@ function main() {
 
   const advisories = buildHardwareAndMaterialAdvisories(printerProfile, partRecords, totalYAligned, nozzleMm);
 
+  const out3mf = cli.outPath ? resolve(cli.outPath) : join(outDir, 'project.3mf');
+  const outParentDir = dirname(out3mf);
+  const isMultiPlate = plates.length > 1;
+
   const plateSummaries = plates.map((pl, idx) => {
     const grams = Number(pl.items.reduce((s, it) => s + it.estimate.grams, 0).toFixed(2));
     const meters = Number(pl.items.reduce((s, it) => s + it.estimate.meters, 0).toFixed(2));
@@ -1211,11 +1070,13 @@ function main() {
     const maxZ = Number(pl.items.reduce((m, it) => Math.max(m, it.h), 0).toFixed(2));
     const hasWarning = pl.items.some((it) => it.oversize || it.exceedsHeight);
     const name = `Plate ${idx + 1} · ${pl.material}`;
+    const slicerFile = isMultiPlate ? `plate_${idx + 1}.3mf` : basename(out3mf);
 
     return {
       index: idx,
       plateNumber: idx + 1,
       name,
+      slicerFile,
       material: pl.material,
       grams,
       meters,
@@ -1236,8 +1097,6 @@ function main() {
         infillPct: it.infillPct,
         infillPattern: it.infillPattern,
         wallLoops: it.wallLoops,
-        brimType: it.brimType,
-        brimWidthMm: it.brimWidthMm,
         sizeMm: it.sizeMm,
         spanW: it.spanW,
         spanD: it.spanD,
@@ -1260,7 +1119,8 @@ function main() {
 
   const projectTitle = basename(outDir) === '3d-output' ? basename(resolve(outDir, '..')) : basename(outDir);
   const metadataPayload = {
-    version: 2,
+    version: 3,
+    mode: 'geometry_only',
     generatedAt: new Date().toISOString(),
     projectTitle,
     printer: {
@@ -1291,6 +1151,7 @@ function main() {
       filamentDiameterMm: 1.75,
     },
     notes: userNotes || undefined,
+    excludedCotsHardware: excludedCotsFiles.length ? excludedCotsFiles : undefined,
     advisories,
     totals: {
       plateCount: plateSummaries.length,
@@ -1310,8 +1171,6 @@ function main() {
       infillPct: pr.infillPct,
       infillPattern: pr.infillPattern,
       wallLoops: pr.wallLoops,
-      brimType: pr.brimType,
-      brimWidthMm: pr.brimWidthMm,
       sizeMm: pr.mesh.sizeMm,
       unitGrams: pr.unitEstimate.grams,
       unitMeters: pr.unitEstimate.meters,
@@ -1326,7 +1185,6 @@ function main() {
     '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">',
     '  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml" />',
     '  <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml" />',
-    '  <Default Extension="config" ContentType="text/xml" />',
     '  <Default Extension="json" ContentType="application/json" />',
     '</Types>',
   ].join('\n');
@@ -1338,52 +1196,81 @@ function main() {
     '</Relationships>',
   ].join('\n');
 
-  const modelXml = build3mfXml(projectTitle, partRecords, plateSummaries, bedW, printerProfile);
+  // Primary `project.3mf`: embeds all `<resources><object>` meshes + full `antigravity_plates.json`
+  // for the multi-plate viewer preview, while keeping `<build>` strictly inside `[0..bedW, 0..bedD]`
+  // (Plate 1 items) so opening `project.3mf` never scatters objects outside the bed.
+  const firstPlateItems = plateSummaries[0]?.items || [];
+  const modelXml = buildGeometryOnly3mfXml(projectTitle, partRecords, firstPlateItems);
   const zipEntries = [
     { name: '[Content_Types].xml', data: contentTypesXml },
     { name: '_rels/.rels', data: relsXml },
     { name: '3D/3dmodel.model', data: modelXml },
+    { name: 'Metadata/antigravity_plates.json', data: JSON.stringify(metadataPayload, null, 2) },
   ];
 
-  // Emit brand-native slicer metadata files
-  if (['bambu', 'orca', 'creality', 'generic', 'cura'].includes(printerProfile.brand)) {
-    zipEntries.push({
-      name: 'Metadata/model_settings.config',
-      data: buildBambuOrcaModelSettingsXml(partRecords, plateSummaries),
-    });
-  }
-  if (['prusa', 'generic'].includes(printerProfile.brand)) {
-    zipEntries.push({
-      name: 'Metadata/Slic3r_PE_model.config',
-      data: buildPrusaModelConfigXml(partRecords),
-    });
-  }
-
-  zipEntries.push({
-    name: 'Metadata/antigravity_plates.json',
-    data: JSON.stringify(metadataPayload, null, 2),
-  });
-
   const zipBuf = buildZipBuffer(zipEntries);
-  const out3mf = cli.outPath ? resolve(cli.outPath) : join(outDir, 'project.3mf');
   writeFileSync(out3mf, zipBuf);
 
-  console.log(`=== 3MF Build Plate Packaged: ${out3mf} (${(zipBuf.length / 1024).toFixed(1)} KB) ===`);
+  // Clean up stale `plate_*.3mf` files from any previous runs, then emit clean per-plate
+  // single-bed `.3mf` files whenever the project spans multiple plates (`plates.length > 1`).
+  try {
+    for (const existing of readdirSync(outParentDir)) {
+      if (/^plate_\d+\.3mf$/i.test(existing)) {
+        unlinkSync(join(outParentDir, existing));
+      }
+    }
+  } catch {}
+
+  const writtenPlateFiles = [];
+  if (isMultiPlate) {
+    const partById = new Map(partRecords.map((pr) => [pr.objectId, pr]));
+    for (const pl of plateSummaries) {
+      const usedObjIds = [...new Set(pl.items.map((it) => it.objectId))];
+      const plateParts = usedObjIds.map((oid) => partById.get(oid)).filter(Boolean);
+      const singlePlateMeta = {
+        ...metadataPayload,
+        totals: {
+          plateCount: 1,
+          itemCount: pl.items.length,
+          grams: pl.grams,
+          meters: pl.meters,
+        },
+        plates: [{ ...pl, index: 0, plateNumber: 1 }],
+      };
+      const plateXml = buildGeometryOnly3mfXml(`${projectTitle} - ${pl.name}`, plateParts, pl.items);
+      const plateZip = buildZipBuffer([
+        { name: '[Content_Types].xml', data: contentTypesXml },
+        { name: '_rels/.rels', data: relsXml },
+        { name: '3D/3dmodel.model', data: plateXml },
+        { name: 'Metadata/antigravity_plates.json', data: JSON.stringify(singlePlateMeta, null, 2) },
+      ]);
+      const plateFilePath = join(outParentDir, pl.slicerFile);
+      writeFileSync(plateFilePath, plateZip);
+      writtenPlateFiles.push(plateFilePath);
+    }
+  }
+
+  console.log(`=== Geometry-Only 3MF Build Plate Arranged: ${out3mf} (${(zipBuf.length / 1024).toFixed(1)} KB) ===`);
+  console.log(`  Mode:     Pure Geometry Placement (0 brand slicer overrides — configure slicer settings manually)`);
   console.log(`  Printer:  ${printerProfile.name} (${bedW} × ${bedD} × ${bedH} mm, ${printerProfile.kinematics}, ${printerProfile.enclosed ? 'enclosed' : 'open-frame'})`);
-  console.log(`  Ecosystem: ${printerProfile.slicerFamily} [brand=${printerProfile.brand}]`);
-  console.log(`  Process:  ${defaultMatInfo.label} (${defaultMatInfo.nozzleTemp}/${defaultMatInfo.bedTemp}C), ${defaultWalls} walls, ${defaultInfill}% ${defaultInfillPattern}, ${nozzleMm} mm nozzle`);
+  console.log(`  Material: ${defaultMatInfo.label} (est. baseline: ${defaultWalls} walls, ${defaultInfill}% infill, ${nozzleMm} mm nozzle)`);
   console.log(`  Clearances (${defaultMatInfo.label} @ 0.4 mm): press ${defaultMatInfo.tolerancesMm.press} | snug ${defaultMatInfo.tolerancesMm.snug} | slide ${defaultMatInfo.tolerancesMm.slide} | PiP ${defaultMatInfo.tolerancesMm.pip} mm/side`);
-  console.log(`  Totals:   ${plateSummaries.length} plate(s), ${totalItems} object(s), ~${totalGrams.toFixed(1)} g (${totalMeters.toFixed(2)} m @ Ø1.75 mm)`);
+  console.log(`  Totals:   ${plateSummaries.length} plate(s), ${totalItems} object(s), est. ~${totalGrams.toFixed(1)} g (${totalMeters.toFixed(2)} m @ Ø1.75 mm)`);
+  if (writtenPlateFiles.length) {
+    console.log(`  Per-Plate Slicer Files (100% in-bounds [0..${bedW}, 0..${bedD}] mm): ${writtenPlateFiles.map((p) => basename(p)).join(', ')}`);
+  }
+  if (excludedCotsFiles.length) {
+    console.log(`  Skipped COTS hardware (non-printed): ${excludedCotsFiles.join(', ')}`);
+  }
   for (const pl of plateSummaries) {
-    console.log(`  - ${pl.name}: ${pl.items.length} item(s), ~${pl.grams.toFixed(1)} g (${pl.meters.toFixed(2)} m)`);
+    console.log(`  - ${pl.name} [${pl.slicerFile}]: ${pl.items.length} item(s), est. ~${pl.grams.toFixed(1)} g (${pl.meters.toFixed(2)} m)`);
     for (const it of pl.items) {
       const copyTag = it.copyCount > 1 ? ` [${it.copyIndex + 1}/${it.copyCount}]` : '';
-      const brimTag = it.brimWidthMm > 0 ? `, brim=${it.brimWidthMm}mm` : '';
-      console.log(`      * ${it.label}${copyTag}: (${it.bedX}, ${it.bedY}) mm, rotZ=${it.rotZ}deg, ${it.wallLoops}w/${it.infillPct}% ${it.infillPattern}${brimTag}, ~${it.grams.toFixed(1)} g`);
+      console.log(`      * ${it.label}${copyTag}: (${it.bedX}, ${it.bedY}) mm, rotZ=${it.rotZ}deg, size ${it.sizeMm.join('x')} mm, est. ~${it.grams.toFixed(1)} g`);
     }
   }
   if (advisories.length) {
-    console.log('  Advisories:');
+    console.log('  Hardware & Material Advisories:');
     for (const adv of advisories) console.log(`    ! ${adv}`);
   }
 }

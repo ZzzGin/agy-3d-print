@@ -37,30 +37,26 @@ Before running `pack_3mf_plate.mjs`, inspect the project's CAD script clearances
 | :--- | :--- | :--- | :--- |
 | **`PLA / PLA+ / Matte`** | Press `0.04–0.07` · Snug `0.08–0.12` · Guided Slide `0.12–0.16` · PiP `0.20–0.25` | Baseline (`shrinkage 100%`, `xy_hole_compensation = 0`). Add `+0.04 mm` bore relief only on tiny vertical metal-pin holes (`Ø < 6 mm`). | `215–220°C` nozzle, `55–60°C` bed, `3` walls, `15–20%` `gyroid`, no brim (unless tall `H/W > 2.2`). |
 | **`PETG / PETG-HF`** | Press `0.05–0.08` · Snug `0.10–0.14` · Guided Slide `0.16–0.20` · PiP `0.25–0.30` | If CAD was modeled tight for PLA (`0.12 mm` slide or `0.20 mm` PiP), widen sliding/PiP gaps by `+0.03–0.05 mm/side` (or set `xy_contour_compensation = -0.03`) to prevent PETG stringing/stiction bind. | `240°C` nozzle, `75°C` bed, `3` walls, `20%` `gyroid`, slow outer wall / moderate fan (`40–70%`). |
-| **`ABS / ASA`** | Press `0.06–0.10` · Snug `0.12–0.16` · Guided Slide `0.16–0.22` · PiP `0.25–0.32` | **High thermal shrink (`0.7–1.0%`)!** (1) Warn strongly if printer is open-frame! (2) Set filament shrinkage `99.2%–99.3%` in slicer (or scale CAD `+0.7%` if mating with COTS metal parts `> 40 mm`). (3) Enable **`mouse_ear` (`10–15 mm`) or `5–8 mm` `outer_only` brim with `brim_object_gap = 0.0 mm`** on warp-prone narrow tips/long corners (`0.1 mm` default gap detaches under ABS tension!). (4) Use `0.6–0.8 mm × 45°` bottom chamfer for `105–110°C` bed elephant's-foot relief. | `255–260°C` nozzle, `100–110°C` bed, `55–65°C` chamber, `Aux Fan = 0%`, `3–4` walls, `20–25%` `gyroid`, `mouse_ear` / `5–8 mm` outer brim (`0.0 mm` gap), `10–25%` fan. |
+| **`ABS / ASA`** | Press `0.06–0.10` · Snug `0.12–0.16` · Guided Slide `0.16–0.22` · PiP `0.25–0.32` | **High thermal shrink (`0.7–1.0%`)!** (1) Warn strongly if printer is open-frame! (2) Recommend setting filament shrinkage `99.2%–99.3%` in slicer (or scaling CAD `+0.7%` if mating with COTS metal parts `> 40 mm`). (3) Recommend manual **Mouse Ears** (`10–15 mm` discs on sharp corners/narrow tips: Bambu Studio `Brim type = Painted` + `Brim Ears` tool; OrcaSlicer `Brim type = Mouse ear`) or `5–8 mm` outer brim with **`Brim-object gap = 0.0 mm`** (`0.1 mm` default gap detaches under ABS tension!). (4) Use `0.6–0.8 mm × 45°` CAD bottom chamfer for `105–110°C` bed elephant's-foot relief. | `255–260°C` nozzle, `100–110°C` bed, `55–65°C` chamber, `Aux Fan = 0%`, `4` walls, `25%` `gyroid`, Mouse Ears / `5–8 mm` outer brim (`0.0 mm` gap), `10–25%` fan. |
 | **`PA-CF / PETG-CF / PPA-CF`** | Press `0.05–0.08` · Snug `0.09–0.13` · Guided Slide `0.15–0.20` · PiP `0.25–0.30` | **Zero elastic give!** Never leave `<= 0.02 mm` interference (splits rigid bosses). Require hardened `>= 0.4 mm` (`0.6 mm` preferred) nozzle and dry filament (`< 15% RH`). | `280–300°C` (`PA-CF`) / `255°C` (`PETG-CF`), `3–4` walls, `25%` `gyroid`, `4 mm` outer brim. |
 | **`PC` & Unfilled `PA`** | Press `0.06–0.10` · Snug `0.12–0.18` · Guided Slide `0.18–0.25` · PiP `0.28–0.35` | High warp + chamber temp required (`50–60°C`). Apply `0.7–1.2%` shrinkage compensation on COTS hole pitches and `6 mm` outer brim. | `270–280°C` nozzle, `95–110°C` bed, `4` walls, `25%` `gyroid`, `6 mm` outer brim. |
 | **`TPU 95A / 90A`** | **Grip/Sleeve `-0.35 to -0.15` (negative interference!)** · Slip cap `-0.05 to +0.05` · Slide `0.30–0.45` | Positive clearance (`+0.10 mm`) makes TPU grips fall off! Update CAD sleeves/boots to negative interference (`-0.20 mm/side`). Warn against standard Bambu AMS / Creality CFS feeding (use external spool). | `225°C` nozzle, `50°C` bed, `3` walls, `12–15%` `gyroid` (for squish) or `35%` (firm bumper), no brim, volumetric flow `<= 3.5 mm³/s`. |
 
 ---
 
-## 3. Brand-Specific `.3mf` Metadata Formats Written by `pack_3mf_plate.mjs`
+## 3. Pure Geometry-Only `.3mf` Architecture Written by `pack_3mf_plate.mjs`
 
-Desktop slicers share the OPC ZIP `3D/3dmodel.model` geometry core, but read **different `Metadata/` sidecar files** for per-object walls, infill, brim, supports, extruders, and plates:
+Desktop slicers share the OPC ZIP `3D/3dmodel.model` geometry core, but diverge incompatibly on `Metadata/` process overrides and multi-plate extensions:
+- **Incompatible Parameter Enums**: For example, OrcaSlicer uses `brim_type="mouse_ear"`, whereas Bambu Studio rejects `"mouse_ear"` with an unrecognized-value warning and instead requires `brim_type="painted"` plus GUI-stamped Brim Ear coordinates; PrusaSlicer uses separate helper-disk meshes; Cura ignores all of them.
+- **Incompatible Multi-Plate World Offsets**: Standard 3MF Core (`2015/02`) defines only a single build volume (`[0..bedW, 0..bedD]`). When a non-native `.3mf` packs multiple plates by shifting Plate 2/3 along `+X` (`x > bedW`), Bambu Studio opens in *"Load geometry only"* mode with **1 single plate**, stranding Plates 2 and 3 out of bounds!
 
-1. **Bambu Studio / OrcaSlicer / Creality Print / Qidi / Elegoo (`--brand bambu | orca | creality`)**:
-   - Reads `Metadata/model_settings.config` (XML):
-     - Per-`<object id="N">` overrides: `name`, `extruder` (`1..K`), `wall_loops`, `sparse_infill_density` (`"20%"`), `sparse_infill_pattern` (`"gyroid"`), `brim_type` (`"no_brim"` | `"outer_only"` | `"auto_brim"`), `brim_width`, `enable_support` (`"0"` | `"1"`), `seam_position` (`"aligned"`), plus optional `xy_hole_compensation` / `xy_contour_compensation`.
-     - Per-`<plate>` blocks: `plater_id`, `plater_name`, `locked="false"`, and `<model_instance>` mappings (`object_id`, `instance_id`, `identify_id`).
-   - **Why per-object `model_settings.config` instead of overwriting `project_settings.config`?**
-     A full Bambu `project_settings.config` contains `640+` machine G-code and AMS calibration keys; partial JSON files trigger missing-key warnings or clobber the user's calibrated nozzle/K-factor profile, whereas `model_settings.config` applies clean per-object process overrides directly onto the user's active printer & AMS setup!
+Therefore, `pack_3mf_plate.mjs` strictly separates **universal geometry placement** from **manual slicer configuration**:
 
-2. **PrusaSlicer (`--brand prusa`)**:
-   - Reads `Metadata/Slic3r_PE_model.config` (XML) + `Metadata/Slic3r_PE.config` (INI):
-     - Per-`<object id="N">` metadata (`type="object"`): `name`, `perimeters` (`3`), `fill_density` (`20%`), `fill_pattern` (`gyroid`), `brim_width` (`0` or `5`), `support_material` (`0` or `1`), `seam_position` (`aligned`), `xy_size_compensation`, and `<volume>` `extruder`.
-
-3. **UltiMaker Cura / Generic (`--brand cura | generic`)**:
-   - Standard 3MF Core `3D/3dmodel.model` with clean `[0..bedW, 0..bedD]` build transforms, plus universal `Metadata/model_settings.config` and `Metadata/antigravity_plates.json`.
-
-4. **Antigravity Sidecar Viewer (`Metadata/antigravity_plates.json`)**:
-   - Always included in every `.3mf` regardless of `--brand` so the **Print Plate** tab renders accurate multi-plate layouts, filament grams/meters, brand/kinematics badges, and 3D spatial annotations.
+1. **Zero Brand Slicer Overrides (`No model_settings.config / No Slic3r_PE_model.config`)**:
+   - Writes **only** standard 3MF Core `3D/3dmodel.model` (`unit="millimeter"`) with watertight meshes seated on `Z = 0` and placed cleanly inside `[0..bedW, 0..bedD]`, leaving the user's calibrated printer, AMS filament K-factor, and process presets untouched.
+   - When Bambu Studio displays *"This 3mf file is not from Bambu Lab, load geometry only?"*, choosing **Yes / Load geometry only** loads the pre-arranged plate onto the user's active Bambu printer & filament profile with zero errors or hidden overrides.
+2. **Per-Plate Single-Bed `.3mf` Files for Multi-Plate Projects (`plate_1.3mf .. plate_N.3mf`)**:
+   - Single-plate projects output `3d-output/project.3mf` (`[0..bedW, 0..bedD]`).
+   - Multi-plate projects (`N > 1` plates) automatically output **`3d-output/plate_1.3mf`, `plate_2.3mf`, ..., `plate_N.3mf`**—every file contains a single plate strictly inside `[0..bedW, 0..bedD]`, guaranteeing **zero out-of-bounds parts** in Bambu Studio, OrcaSlicer, PrusaSlicer, Creality Print, and UltiMaker Cura!
+3. **Antigravity Sidecar Viewer Manifest (`Metadata/antigravity_plates.json`)**:
+   - Embedded inside `project.3mf` (ignored by desktop slicers) so the **Print Plate** viewer tab renders multi-plate switching, filament `g / m` estimates, 3D spatial annotations, and per-plate **Open Plate K in Slicer** / **`.3mf`** handoff.

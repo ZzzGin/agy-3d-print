@@ -24,7 +24,7 @@ project folder (`<project-root>/3d-output/`):
     │   ├── 02_<part_name>.stl
     │   └── ...
     ├── project.html              # Declarative Three.js assembly & functional walkthrough
-    └── project.3mf               # Optional brand-tailored slicer build plate (ONLY generate when requested)
+    └── project.3mf               # Optional geometry-only slicer build plate (+ plate_1..N.3mf if multi-plate)
 ```
 
 *(Never copy `manifold.wasm`, `fdm_cad.mjs`, or `node_modules` into `<project-root>/`—the CAD engine lives inside this plugin and is injected cleanly by `scripts/run_cad.mjs`, keeping user projects tiny and 100% portable.)*
@@ -62,11 +62,12 @@ against these core FDM invariants:
    - **Mouse Ears on Warp-Prone Tips & Corners (`易翘边尖角/窄翼端头加鼠耳`)**:
      For tall narrow fins/tails (`width < 12 mm, H >= 25 mm`, e.g. rear
      wall-anchor blades), tapered tips, and long L/U-bracket corners (especially
-     in `ABS/ASA/PC/PA`), increase bed-contact anchor area with **Mouse Ears** —
-     prefer slicer-native **`brim_type="mouse_ear"` + `brim_object_gap=0.0 mm`**
-     in `.3mf` (`pack_3mf_plate.mjs --brim mouse_ear --brim-gap 0`) to keep STLs
-     assembly-clean, or use `cad.mouseEar(x, y, { diameter: 18, height: 0.4 })`
-     for sacrificial tear-off discs when targeting generic slicers.
+     in `ABS/ASA/PC/PA`), keep exported STLs assembly-clean and instruct the user
+     in the manual slicer checklist to add **Mouse Ears** in their slicer
+     (Bambu Studio: `Brim type = Painted` + toolbar **`Brim Ears`**, `0.0 mm` gap
+     on ABS/ASA; OrcaSlicer: `Brim type = Mouse ear`, `0.0 mm` gap)—or use
+     `cad.mouseEar(x, y, { diameter: 18, height: 0.4 })` only when the user
+     explicitly asks for baked-in tear-off CAD discs.
 3. **Zero-Support Geometry (`免支撑与水滴侧孔`)**: Keep overhangs `<= 45°–50°`
    from vertical; crown horizontal side bores (`Ø > 4 mm`) with a **`45°`
    teardrop / gothic arch** so tops never droop; keep flat straight bridges
@@ -86,9 +87,14 @@ against these core FDM invariants:
      - **Precision guided linear sliding (dovetails, drawers, rail jaws)**: **`0.12–0.16 mm/side`** (`PLA`), **`0.16–0.20 mm/side`** (`PETG`), **`0.16–0.22 mm/side`** (`ABS/ASA`) — smooth travel without sideways cocking; use `0.16–0.20 mm/side` (`PLA`) for unguided quick-release pins.
      - **Print-in-place (PiP) hinge / gear**: **`0.20–0.25 mm/side`** (`PLA`), **`0.25–0.30 mm/side`** (`PETG/ABS/ASA/CF`) — breaks free cleanly without sloppy `0.6–0.8 mm` wobble (`Z` PiP gap `0.20–0.28 mm`).
      - **High-shrinkage & small-bore modifiers**: For `ABS/ASA/PC/PA` mating with real COTS hardware (`>40 mm`), account for `0.6%–1.0%` thermal shrinkage; add `+0.04 mm/side` on small vertical bores (`Ø < 8 mm`) and `+0.03–0.05 mm/side` for `0.6 mm` nozzles.
+     - **Screw/Nut Caps, Medallions & Captive Nut Traps (`螺丝帽/螺母帽防松脱铁律`)**: Standard ISO/ASME steel hex heads & nuts are manufactured **at or below nominal WAF** (up to `-0.24 mm` undersize!). **NEVER** use smooth `clearSnug` polygons for friction-held hex caps or plastic cover plugs—always use **`cad.hexNutPocket(nominalAF, depth, { mode: 'cap' })`** (`0.05 mm/side` + 6 inward axial crush ribs + `45°` mouth lead-in), **`cad.snapColletPlug(boreD, h)`** (slotted spring collet with `+0.14 mm/side` radial grip) for plastic medallions, **`mode: 'captive'`** (`0.06 mm/side`) or **side-entry enclosed nut slots (`nutH + 0.08 mm`)** for zero-backlash thumbwheels, and keep slicer **`xy_hole_compensation = 0.0 mm`** (never double-dip!).
    - For **twist-lock / bayonet joints**, never leave a flat `0.7+ mm` Z gap: combine a **progressive axial cam-wedge** (`0.30 -> 0.08 mm`), an **XY-hoop over-center click-detent bead + unstressed rest pocket** (zero static creep in PLA), and a rotational hard stop.
 6. **Crease-Aligned Smooth Meshing (`防折线且防卡顿网格预算`)**:
    - Slicers cut `.stl` triangles literally without smoothing polylines: keep curved sweeps within **`<= 0.02–0.04 mm` chordal sag** and **`<= 1.5°–2.0°` tangent step**, track constant rib phase (`psi = theta + twist`) along helical fins, and place vertices directly on rib creases (`<= 25,000` tris/part, `<= 45,000` tris total) instead of uniform over-subdivision.
+7. **Structural Joint Integrity (`受力连接防呆铁律：防偏载、防圆角缩颈、防卡槽薄壁`)**:
+   - **Bolted Clamping Symmetry**: Whenever two overlapping parts are clamped by a bolt/slot, **both sides of the bolt axis must have coplanar mating contact** (twin racks straddling the slot, or rack + equal-height bearing land)—never leave an open gap on one side of a bolt.
+   - **No Butt-Tangent `roundedRect` Unions**: Never join two `cad.roundedRect` shapes edge-to-edge (`x_max_A == x_min_B`), which pinches a V-notch; always overlap branches by `>= R_corner` or insert a solid `CS.square` root bridge across the corner.
+   - **Load-Bearing Cutout Ligaments**: Keep **`>= 5–8 mm`** solid wall around cantilevered dovetails/slots on primary structural parts (`>= 3.2 mm` on secondary brackets); eliminate `< 3 mm` notched lips by extending the deck flush past the cutout.
 
 ### Step 2: Generate Printable Part STLs (`model.mjs` + Built-In `manifold-3d` Engine)
 - **Default Engine — Built-In Zero-Install `manifold-3d` WASM ([lib/fdm_cad.mjs](lib/fdm_cad.mjs) + [scripts/run_cad.mjs](scripts/run_cad.mjs))**:
@@ -114,6 +120,9 @@ against these core FDM invariants:
     return {
       '01_body.stl': body,
       '02_locking_pin.stl': pin,
+      // Whenever COTS screws/nuts/hardware are needed, model them as `cots_*.stl` too:
+      // 'cots_01_m3_16_screw.stl': cad.cotsSocketScrew('M3', 16),
+      // 'cots_02_m3_hex_nut.stl':  cad.cotsHexNut('M3'),
     };
   }
   ```
@@ -125,11 +134,17 @@ against these core FDM invariants:
   **Injected `cad` toolkit ([lib/fdm_cad.mjs](lib/fdm_cad.mjs))**:
   - **Core `manifold-3d` CSG**: `M` (`Manifold`: `cube`, `cylinder`, `sphere`, `union`, `difference`, `intersection`, `hull`, `extrude`, `revolve`, `levelSet`, `.add`, `.subtract`, `.intersect`, `.translate`, `.rotate`, `.scale`, `.mirror`, `.warp`, `.trimByPlane`), `CS` (`CrossSection`: `square`, `circle`, `ofPolygons`, `hull`, `offset`, `.extrude`, `.revolve`).
   - **FDM 2D Profiles**: `roundedRect(w, d, r)`, `slot2d(length, width)`, `teardrop2d(r, { flatTop })`, `dCutCircle2d(r, { flatFraction })`, `regularPolygon2d(n, size, { acrossFlats })`.
-  - **FDM 3D Primitives**: `chamferBox(w, d, h, { r, bottom, top })`, `chamferCylinder(r, h, { bottom, top })`, `extrudeChamfered(cs, h, { bottom, top })` (true `45°` concave-safe perimeter bevel, zero stair steps!), `extrudeBeveled(cs, h, { bottom, top })`, `mouseEar(x, y, { diameter, height })`, `teardropHole(r, length, { axis })`, `dCutShaft(r, length, { axis, endChamfer })`, `counterboreBridge(dHead, headDepth, dShaft, totalH)`, `hexNutPocket(acrossFlats, depth, { clearance })`, `reliefGrooves(w, d, { pitch, width, depth })`.
+  - **FDM 3D Primitives**: `chamferBox(w, d, h, { r, bottom, top })`, `chamferCylinder(r, h, { bottom, top })`, `extrudeChamfered(cs, h, { bottom, top })` (true `45°` concave-safe perimeter bevel, zero stair steps!), `extrudeBeveled(cs, h, { bottom, top })`, `mouseEar(x, y, { diameter, height })`, `teardropHole(r, length, { axis })`, `dCutShaft(r, length, { axis, endChamfer })`, `counterboreBridge(dHead, headDepth, dShaft, totalH)`, `hexNutPocket(acrossFlats, depth, { mode: 'captive'|'cap'|'drop', crushRibs, leadIn })`, `snapColletPlug(boreD, height, { nTabs, interference })`, `reliefGrooves(w, d, { pitch, width, depth })`.
+  - **COTS Fastener & Hardware Primitives (`cots_*.stl`, `printable: false`)**: `FASTENER_SPECS`, `getFastenerSpec(spec)`, `cotsPanScrew(specOrD, shaftLen, { dHead, headH, drive })`, `cotsSocketScrew(specOrD, shaftLen, { dHead, headH, hexAF })`, `cotsHexBolt(specOrD, shaftLen, { headAF, headH })`, `cotsCountersunkScrew(specOrD, totalLen, { dHead, headH, drive })`, `cotsHexNut(specOrAF, height, boreD)` (canonical screw frame: head crown with Phillips/Allen recess at `Z = 0`, under-head bearing shoulder at `Z = headH`, shaft along `+Z` to `Z = headH + shaftLen`).
   - **Hybrid Sculpted Meshes & Utilities**: `fromCustomMesh(positions, triangles)` (feed crease-aligned sculpted/helical meshes into `Manifold` for watertight boolean cutouts!), `clearances` / `getMaterialClearances(mat)`, `sitOnZ0(m)`, `measure(m)`, `exportStl(m, '01_part.stl')`.
   - **Optional External CAD**: Only use `build123d` / `CadQuery` / `OpenSCAD` if already installed in the user's environment and specifically requested (e.g., when `.step` output or complex variable-radius B-Rep fillets are needed).
 - Export every distinct printable object as a **single unified 2-manifold solid**
   `.stl` into `<project-root>/3d-output/stl/` with numbered prefixes (`01_...`, `02_...`).
+- **Model Required COTS Fasteners & Hardware as Real `cots_*.stl` Files (Never Headless Cylinders!)**:
+  Whenever an assembly uses COTS screws, bolts, hex nuts, dowels, bearings, or utility blades:
+  1. Model accurate watertight `.stl` meshes for them in `model.mjs`—**including full screw heads, Phillips/Allen drive recesses, and chamfered hex nuts** (`cad.cotsPanScrew`, `cad.cotsSocketScrew`, `cad.cotsHexBolt`, `cad.cotsHexNut`, etc.), never bare headless shafts or missing nuts!
+  2. Export them into `<project-root>/3d-output/stl/` with a **`cots_`** filename prefix (e.g., `cots_01_screw_m3_16.stl`, `cots_02_hex_nut_m3.stl`—multiple instances in the assembly can reference the same `cots_*.stl` file).
+  3. List every instance in `project.html`'s `parts` array with **`printable: false`** so they appear in the `Parts` list with a `COTS` badge, render with metallic PBR shading, and undergo full 3D head/pocket swept-path collision checking—while being **automatically excluded from `.3mf` build-plate slicing**!
 - Orient each exported `.stl` in its **optimal support-free 3D-printing
   orientation** (Z-up, resting flat on `Z = 0`). It does **not** need to match
   its assembled orientation—assembly rotation happens in `project.html`.
@@ -161,8 +176,10 @@ fill in `window.initProjectWalkthrough({...})` to create
   engagement step in `evaluateTimeline` (in addition to manual `state.xray`) so
   the user can visually confirm the locking geometry immediately.
 - Include procedural Three.js reference objects in `buildReferenceObjects`
-  whenever real-world context (desk edge, wall, pipe, cable, fastener) clarifies
-  how the printed assembly functions.
+  for external environment context (desk edge, wall, pipe, cable, workpiece) that
+  clarifies how the printed assembly functions—while modeling assembly fasteners
+  (screws with heads, nuts, pins, blades) as `cots_*.stl` entries in `parts` with
+  `printable: false`.
 
 ### Step 4: Mandatory Mathematical & Post-Assembly Stability Verification
 **Never skip verification.** After exporting `3d-output/stl/*.stl` and writing
@@ -190,12 +207,13 @@ The verifier mathematically guarantees:
   part backward along its approach vector to verify an **unobstructed exterior
   insertion order** (parts never materialize trapped inside closed cavities or
   move before locking pins withdraw).
-- **Post-Assembly Stability (`组装后稳定性保证`)**: Verifies at `t = 0` that all
+- **Post-Assembly Stability & Clamping Balance (`组装后稳定性与压紧对称性保证`)**: Verifies at `t = 0` that all
   parts form a **single connected contact graph** (`<= 0.85 mm`), computes exact
   3D Center of Mass to verify **free-standing static tip-over stability** and
-  **transitive `-Y` gravity support** (no part drops under gravity), and audits
-  **6-axis (`±X, ±Y, ±Z`) translational restraints** so loose/unconstrained
-  parts are caught immediately.
+  **transitive `-Y` gravity support** (no part drops under gravity), audits
+  **6-axis (`±X, ±Y, ±Z`) translational restraints**, and flags **asymmetric bolted
+  clamping (`ASYMMETRIC_CLAMP_SUPPORT`)**, **kissing-fillet corner V-notches
+  (`PINCHED_CORNER_NOTCH`)**, and **thin structural ligaments (`THIN_STRUCTURAL_LIGAMENT`)**.
 
 Fix **all** reported `ERROR`s and avoidable `WARNING`s before proceeding.
 
@@ -209,7 +227,8 @@ node <skill-dir>/scripts/render_walkthrough_frames.mjs <project-root>/3d-output 
 ```
 
 1. Call `read_file` in parallel on the generated `step_*`, `trans_*`
-   (mid-motion), and `assembled_xray` PNG frames.
+   (mid-motion), `assembled_xray`, and **`parts_top_ortho`** (orthographic
+   top-down contact sheet of every printable STL in print orientation) PNG frames.
 2. Visually confirm every frame:
    - **Camera framing**: Assembly is centered with comfortable margins (never
      clipped, tiny, or pointing at the wrong side).
@@ -217,6 +236,10 @@ node <skill-dir>/scripts/render_walkthrough_frames.mjs <project-root>/3d-output 
      orientations look right, and through-holes visually align with pins/shafts/cables.
    - **X-Ray internal seating**: In `assembled_xray.png`, internal pins, snaps,
      and cables sit cleanly inside their mating channels.
+   - **Part-level structural integrity (`parts_top_ortho.png` + close-ups)**:
+     Verify (a) generous solid walls around every dovetail, slot, and bore
+     (no `< 3 mm` notched lips), (b) clean L/C/U corners with zero butt-tangent
+     V-notches, and (c) symmetric coplanar contact on both sides of bolted slots.
 3. If any visual framing or alignment flaw is spotted, update the CAD script or
    `project.html` and re-verify before replying to the user.
 
@@ -235,33 +258,30 @@ Once verification passes, include one clickable `sidecar://` pill in your reply:
 
 ---
 
-## Generating & Updating `3d-output/project.3mf` (Delegate to `3mf-slicer-export` Skill)
+## Generating & Updating `3d-output/project.3mf` (Delegate to `3mf-slicer-export` + `fdm-slicer-optimization`)
 
 Whenever the user requests a `.3mf` build plate (from the **Print Plate** tab setup
 card or directly in chat), **read and follow the `3mf-slicer-export` skill**
-([../3mf-slicer-export/SKILL.md](../3mf-slicer-export/SKILL.md)):
+([../3mf-slicer-export/SKILL.md](../3mf-slicer-export/SKILL.md)) together with
+**`fdm-slicer-optimization`** ([../fdm-slicer-optimization/SKILL.md](../fdm-slicer-optimization/SKILL.md)):
 
 1. **Query & Verify Printer Specs**: Look up exact build volume (`W × D × H` +
    keep-out margins), kinematics (`CoreXY` vs. `Bed-Slinger` Y-axis orientation),
-   enclosure capability, nozzle diameter, and native brand slicer (`Bambu Studio`,
-   `OrcaSlicer`, `PrusaSlicer`, `Creality Print`, `Cura`)—searching official docs
-   via `search_web` whenever a printer model or special constraint is unfamiliar.
-2. **Evaluate Material Clearances & Machine/Design Specializations — Confirm First!**:
-   Check whether the target **material** calls for redesigning CAD mating clearances
-   (e.g., `PETG` anti-stiction slide relief, `ABS/ASA` thermal shrinkage, `TPU`
-   negative interference, `PA-CF` zero-flex fit, `0.6 mm` nozzle offset), or whether
-   the **printer / part geometry** calls for specialized `.3mf` settings (e.g.,
-   bed-slinger Y-axis alignment, outer brim on warp-prone/slender parts, load-bearing
-   part wall/infill reinforcement, XY hole/contour compensation, multi-plate split).
-   **Always confirm with the user first** before modifying CAD geometry or applying
-   machine/design-specific specialized settings (unless already explicitly requested
-   in the user's notes).
-3. **Brand-Specific `.3mf` Packaging**: Once confirmed (or immediately if only
-   standard baseline packing is needed), run [scripts/pack_3mf_plate.mjs](scripts/pack_3mf_plate.mjs)
-   with `--brand <auto|bambu|orca|prusa|creality|cura|generic>` (or `--spec <spec.json>`)
-   to write brand-native object/plate process metadata (`Metadata/model_settings.config`
-   for Bambu/Orca/Creality, `Metadata/Slic3r_PE_model.config` for PrusaSlicer, plus
-   `Metadata/antigravity_plates.json` for live Print Plate preview) and surface
+   and enclosure/bed-temp limits—searching official docs via `search_web` whenever
+   a printer model is unfamiliar.
+2. **Audit Material-Driven CAD Clearances**: Check whether the target **material**
+   calls for updating CAD mating clearances in `model.mjs` (`PETG` slide relief,
+   `ABS/ASA` shrinkage, `TPU` negative interference, `PA-CF` zero-flex fit, `0.6 mm`
+   nozzle offset). **Confirm with the user first ONLY if CAD geometry needs
+   modifying**—do not block on slicer settings!
+3. **Pure Geometry `.3mf` Placement + Manual Slicer Checklist**: Run
+   [scripts/pack_3mf_plate.mjs](scripts/pack_3mf_plate.mjs) to write pure
+   geometry-only build-plate placement (`project.3mf`, plus individual
+   `plate_1.3mf .. plate_N.3mf` files when spanning multiple plates so no object
+   ever spills outside the bed in any slicer—zero brand-specific slicer config
+   XMLs!), output a **tailored Manual Slicer Settings Checklist with reasons**
+   (walls/infill/modifiers, speed equalization, `30 mm/s` first layer, anti-warp
+   brim ears, and top-surface single-dot check), and surface
    `[Open Print Plate](sidecar://antigravity-3d-print/stl_viewer/?project=/absolute/path/to/<project-root>/3d-output&tab=plate)`.
 
 ---

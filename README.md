@@ -33,7 +33,7 @@ git clone https://github.com/ZzzGin/agy-3d-print.git ~/.gemini/config/plugins/an
 - **Objects & Precision Measure**: Browse individual parts in the Object List, inspect `Z = 0` undersides, and measure exact millimeter lengths.
 - **Scroll-Wheel Walkthrough**: Roll your mouse wheel to watch parts assemble and test moving mechanisms via `3d-output/project.html`.
 - **3D Annotate & Recall Views**: Double-click to pin, Shift-drag to circle flaws, click any note to recall its saved camera angle, and let AI hot-reload CAD upgrades.
-- **Brand-Aware `.3mf` Build Plate**: Enter your printer and filament—queries exact hardware specs, tunes material clearances, and exports a brand-ready `.3mf` (`Bambu Studio`, `OrcaSlicer`, `PrusaSlicer`, `Creality Print`).
+- **Clean Geometry-Only `.3mf` Build Plate + Manual Slicer Checklist**: Enter your printer and filament—verifies bed dimensions & material clearances, arranges parts cleanly onto universal geometry-only `.3mf` plate(s) (`plate_1..N.3mf` when multi-plate so zero parts ever land out of bounds), and outputs a reasoned manual slicer settings & modifier checklist.
 - **Built-In Zero-Install CAD Kernel (`manifold-3d` WASM)**: Ships with a self-contained ~530 KB `manifold-3d` CSG engine and FDM primitives (anti-elephant-foot chamfered boxes, `45°` teardrop bores, D-cut horizontal shafts, sequential-bridge counterbores) — zero external CAD software or `npm install` required.
 - **Built-In Printability &amp; Slicer Export Skills**: Automatically applies FDM geometry rules (`<= 45°` support-free overhangs, teardrop bores, anti-warping bottom chamfers &amp; relief grooves, XY layer strength, material-specific clearances) and runs manifold, `Z = 0`, swept-collision, and stability checks.
 
@@ -58,7 +58,7 @@ git clone https://github.com/ZzzGin/agy-3d-print.git ~/.gemini/config/plugins/an
 └── 3d-output/
     ├── stl/            # Watertight printable parts (flat on Z = 0)
     ├── project.html    # Interactive Three.js assembly & functional walkthrough
-    └── project.3mf     # Brand-tailored multi-plate slicer archive + filament metadata
+    └── project.3mf     # Geometry-only build-plate layout (+ plate_1..N.3mf when multi-plate)
 ```
 
 <details>
@@ -74,7 +74,7 @@ node skills/3d-printing-project/scripts/run_cad.mjs <project>/model.mjs --materi
 # Manifold, Z=0 seating, overhang & swept-path collision check
 node skills/3d-printing-project/scripts/verify_stl_project.mjs <project>/3d-output
 
-# Auto-pack STLs into a brand-tailored multi-plate .3mf archive
+# Arrange STLs onto universal geometry-only .3mf build plate(s)
 node skills/3mf-slicer-export/scripts/pack_3mf_plate.mjs <project>/3d-output --printer "Bambu Lab P1S" --material PETG
 ```
 </details>

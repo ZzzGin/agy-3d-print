@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Re-exports and invokes the shared brand-aware 3MF Build-Plate Packer from
+ * Re-exports and invokes the shared Geometry-Only 3MF Build-Plate Arranger from
  * `skills/3d-printing-project/scripts/pack_3mf_plate.mjs` so `<3mf-slicer-export>/scripts/pack_3mf_plate.mjs`
  * works directly from either skill directory without duplicating logic.
  */

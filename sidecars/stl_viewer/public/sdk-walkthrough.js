@@ -606,7 +606,7 @@
       try {
         const pmrem = new THREE.PMREMGenerator(renderer);
         scene.environment = pmrem.fromScene(new window.RoomEnvironment(), 0.04).texture;
-        scene.environmentIntensity = 0.55;
+        scene.environmentIntensity = 0.68;
         pmrem.dispose();
       } catch {}
     }
@@ -665,24 +665,37 @@
       syncPartVisibilityUi(id);
     }
 
-    for (let pIdx = 0; pIdx < parts.length; pIdx++) {
-      const part = parts[pIdx];
-      const geom = await window.loadProjectSTL(part.file);
+    const loadedStlAssets = new Map();
+    async function loadPreparedPartAsset(relFile) {
+      const key = String(relFile || '');
+      if (loadedStlAssets.has(key)) return loadedStlAssets.get(key);
+      const geom = await window.loadProjectSTL(key);
       geom.rotateX(-Math.PI / 2);
       geom.computeVertexNormals();
       geom.computeBoundingBox();
       geom.computeBoundingSphere();
+      const creaseGeom = buildTrueCreaseGeometry(THREE, geom, 28);
+      const asset = { geom, creaseGeom };
+      loadedStlAssets.set(key, asset);
+      return asset;
+    }
+
+    for (let pIdx = 0; pIdx < parts.length; pIdx++) {
+      const part = parts[pIdx];
+      const fileBase = String(part.file || '').split('/').pop() || '';
+      const isCots = Boolean(part.printable === false || part.cots === true || /^cots[_-]/i.test(fileBase));
+      const { geom, creaseGeom } = await loadPreparedPartAsset(part.file);
       if (geom.boundingSphere) {
         maxPartRadius = Math.max(maxPartRadius, geom.boundingSphere.radius || 0);
       }
 
-      const partColor = new THREE.Color(part.color || '#3b82f6');
+      const partColor = new THREE.Color(part.color || (isCots ? '#cbd5e1' : '#3b82f6'));
       const mat = new THREE.MeshPhysicalMaterial({
         color: partColor,
-        roughness: 0.42,
-        metalness: 0.0,
-        clearcoat: 0.28,
-        clearcoatRoughness: 0.34,
+        roughness: part.roughness ?? (isCots ? 0.28 : 0.42),
+        metalness: part.metalness ?? (isCots ? 0.68 : 0.0),
+        clearcoat: isCots ? 0.14 : 0.28,
+        clearcoatRoughness: isCots ? 0.24 : 0.34,
         transparent: false,
         opacity: 1,
         depthWrite: true,
@@ -697,7 +710,7 @@
 
       // CAD-style feature edges riding with the part (never pickable; ignores internal partition seams)
       const edgeLines = new THREE.LineSegments(
-        buildTrueCreaseGeometry(THREE, geom, 28),
+        creaseGeom,
         new THREE.LineBasicMaterial({ color: partColor.clone().multiplyScalar(0.32), transparent: true, opacity: 0.6, depthWrite: false }),
       );
       edgeLines.renderOrder = 2;
@@ -711,23 +724,30 @@
       });
 
       const cleanName = String(part.label || part.id || '').replace(/^\d+[\s._·-]*/, '').trim() || part.label || part.id;
-      partInfoById[part.id] = { label: cleanName, color: part.color || '#3b82f6' };
+      partInfoById[part.id] = { label: cleanName, color: part.color || (isCots ? '#cbd5e1' : '#3b82f6'), isCots };
       meshMeta.set(mesh, {
         isPart: true,
+        isCots,
         partId: part.id,
         partLabel: cleanName,
         partFile: part.file || '',
       });
 
-      const row = el('div', 'wk-part-item');
+      const row = el('div', isCots ? 'wk-part-item is-cots' : 'wk-part-item');
       const mainBtn = el('button', 'wk-part-main');
       mainBtn.type = 'button';
-      mainBtn.title = cleanName;
+      mainBtn.title = isCots ? `${cleanName} (Non-printed COTS hardware)` : cleanName;
       const idxSpan = el('span', 'wk-part-idx', String(pIdx + 1).padStart(2, '0'));
       const nameSpan = el('span', 'wk-part-name', cleanName);
       const sw = el('span', 'wk-swatch');
-      sw.style.background = part.color || '#3b82f6';
-      mainBtn.append(idxSpan, nameSpan, sw);
+      sw.style.background = part.color || (isCots ? '#cbd5e1' : '#3b82f6');
+      mainBtn.append(idxSpan, nameSpan);
+      if (isCots) {
+        const cotsTag = el('span', 'wk-cots-badge', 'COTS');
+        cotsTag.title = 'Commercial Off-The-Shelf hardware (excluded from 3D printing)';
+        mainBtn.appendChild(cotsTag);
+      }
+      mainBtn.appendChild(sw);
       mainBtn.addEventListener('click', () => {
         if (userHiddenParts.has(part.id)) {
           userHiddenParts.delete(part.id);

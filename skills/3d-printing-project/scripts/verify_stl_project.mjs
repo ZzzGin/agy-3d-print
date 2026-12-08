@@ -310,11 +310,21 @@ function isPointStrictlyInsideMesh(P, tris, aabb, clearanceTol = 0.08) {
   return insideVotes >= 2;
 }
 
+function isCotsStlName(fileName) {
+  return /^cots[_-]/i.test(basename(String(fileName || '')));
+}
+
+function isCotsSpecPart(part) {
+  if (!part || typeof part !== 'object') return false;
+  return part.printable === false || part.cots === true || isCotsStlName(part.file);
+}
+
 // ---------------------------------------------------------------------------
 // 3. Per-Part Mathematical & DfAM Verification
 // ---------------------------------------------------------------------------
-function verifySingleStlPart(filePath, { plateSize = 256 } = {}) {
+function verifySingleStlPart(filePath, { plateSize = 256, isCots = false } = {}) {
   const name = basename(filePath);
+  const cots = Boolean(isCots || isCotsStlName(name));
   const errors = [];
   const warnings = [];
   const buf = readFileSync(filePath);
@@ -595,6 +605,34 @@ function verifySingleStlPart(filePath, { plateSize = 256 } = {}) {
   const dimX = maxX - minX;
   const dimY = maxY - minY;
   const dimZ = maxZ - minZ;
+
+  // Non-printable COTS hardware STLs (screws, nuts, blades, bearings, pins):
+  // Enforce 100% watertight 2-manifold mesh & shell integrity above, skip FDM printability checks.
+  if (cots) {
+    return {
+      name,
+      filePath,
+      isCots: true,
+      printable: false,
+      ok: errors.length === 0,
+      errors,
+      warnings,
+      metrics: {
+        triangles: faces.length,
+        shells: shells.length,
+        dimensionsMm: {
+          x: Number(dimX.toFixed(2)),
+          y: Number(dimY.toFixed(2)),
+          z: Number(dimZ.toFixed(2)),
+        },
+        minZ: Number(minZ.toFixed(3)),
+        volumeMm3: Number(volumeMm3.toFixed(1)),
+        bedContactAreaMm2: 0,
+        steepSlopedOverhangMm2: 0,
+        shallowTopSlopeMm2: 0,
+      },
+    };
+  }
 
   if (Math.abs(minZ) > 0.05) {
     errors.push(`NOT_ON_Z_ZERO: Part minZ is ${minZ.toFixed(3)} mm (printable STL must rest flat on Z = 0).`);
@@ -1032,6 +1070,228 @@ function verifySingleStlPart(filePath, { plateSize = 256 } = {}) {
     warnings.push(
       `SHALLOW_TOP_SLOPE_STAIRCASE: Exposed ~${worstShallowPatch.avgDeg.toFixed(1)}° shallow top slope covers ${exposedShallowTopArea.toFixed(0)} mm^2 (Z=${worstShallowPatch.minZ.toFixed(1)}..${worstShallowPatch.maxZ.toFixed(1)} mm, ~${stepsApprox} stair-step rings @ ~${pitchMm.toFixed(1)} mm pitch). Avoid 1°–20° top slopes unless functionally required: pair 0° flat decks with >=30°–45° bevels/steps, keep top fillets small (R<=1.5 mm), or re-orient functional shallow wedges onto their side in XY.`,
     );
+  }
+
+  // Check 4c: Kissing-Fillet / Butt-Tangent `roundedRect` V-Notch Pinch Detection (`PINCHED_CORNER_NOTCH`)
+  // Slices the solid at representative mid-Z planes and detects sharp concave V-cusps (<70°) flanked
+  // by short convex fillet chords (the exact signature of two `roundedRect` profiles unioned edge-to-edge).
+  const sliceHorizontalLoops = (zCut) => {
+    const segs = [];
+    for (let i = 0; i < faces.length; i++) {
+      const f = faces[i];
+      if (f.z0 > zCut || f.z1 < zCut) continue;
+      const pts = [f.a, f.b, f.c];
+      const above = pts.map((p) => p[2] > zCut);
+      const nAbove = (above[0] ? 1 : 0) + (above[1] ? 1 : 0) + (above[2] ? 1 : 0);
+      if (nAbove === 0 || nAbove === 3) continue;
+      const crossings = [];
+      for (const [ia, ib] of [[0, 1], [1, 2], [2, 0]]) {
+        if (above[ia] === above[ib]) continue;
+        const pa = pts[ia], pb = pts[ib];
+        const t = (zCut - pa[2]) / (pb[2] - pa[2]);
+        crossings.push([pa[0] + t * (pb[0] - pa[0]), pa[1] + t * (pb[1] - pa[1])]);
+      }
+      if (crossings.length !== 2) continue;
+      let [p0, p1] = crossings;
+      const dx = p1[0] - p0[0], dy = p1[1] - p0[1];
+      if (dx * dx + dy * dy < 1e-6) continue;
+      // Orient p0 -> p1 so outward horizontal normal (f.n[0], f.n[1]) lies to the RIGHT (outer loop = CCW)
+      if (dx * f.n[1] - dy * f.n[0] > 0) {
+        const tmp = p0; p0 = p1; p1 = tmp;
+      }
+      segs.push([p0, p1]);
+    }
+    const qKey = (p) => `${p[0].toFixed(2)},${p[1].toFixed(2)}`;
+    const nextByStart = new Map();
+    for (let i = 0; i < segs.length; i++) {
+      const k = qKey(segs[i][0]);
+      if (!nextByStart.has(k)) nextByStart.set(k, []);
+      nextByStart.get(k).push(i);
+    }
+    const used = new Uint8Array(segs.length);
+    const loops = [];
+    for (let i = 0; i < segs.length; i++) {
+      if (used[i]) continue;
+      const raw = [];
+      let cur = i;
+      while (cur !== -1 && !used[cur]) {
+        used[cur] = 1;
+        raw.push(segs[cur][0]);
+        const endK = qKey(segs[cur][1]);
+        const cands = nextByStart.get(endK) || [];
+        let nxt = -1;
+        for (const ci of cands) {
+          if (!used[ci]) { nxt = ci; break; }
+        }
+        cur = nxt;
+      }
+      if (raw.length < 4) continue;
+      // Deduplicate micro-chords (< 0.03 mm) and merge colinear split-quad midpoints
+      const dedup = [];
+      for (const p of raw) {
+        const prev = dedup[dedup.length - 1];
+        if (!prev || Math.hypot(p[0] - prev[0], p[1] - prev[1]) >= 0.03) dedup.push(p);
+      }
+      if (dedup.length >= 4 && Math.hypot(dedup[0][0] - dedup[dedup.length - 1][0], dedup[0][1] - dedup[dedup.length - 1][1]) < 0.03) {
+        dedup.pop();
+      }
+      const clean = [];
+      for (let m = 0; m < dedup.length; m++) {
+        const pPrev = dedup[(m - 1 + dedup.length) % dedup.length];
+        const pCur = dedup[m];
+        const pNext = dedup[(m + 1) % dedup.length];
+        const d1x = pCur[0] - pPrev[0], d1y = pCur[1] - pPrev[1];
+        const d2x = pNext[0] - pCur[0], d2y = pNext[1] - pCur[1];
+        const l1 = Math.hypot(d1x, d1y), l2 = Math.hypot(d2x, d2y);
+        if (l1 > 1e-6 && l2 > 1e-6) {
+          const cr = (d1x * d2y - d1y * d2x) / (l1 * l2);
+          const dt = (d1x * d2x + d1y * d2y) / (l1 * l2);
+          if (Math.abs(cr) < 1e-3 && dt > 0.999) continue; // Colinear quad-diagonal split point
+        }
+        clean.push(pCur);
+      }
+      if (clean.length >= 4) loops.push(clean);
+    }
+    return loops;
+  };
+
+  if (dimZ >= 3.0) {
+    const zBandLo = minZ + Math.min(2.2, dimZ * 0.25);
+    const zBandHi = maxZ - Math.min(2.2, dimZ * 0.25);
+    const zSlices = zBandHi > zBandLo + 1.0
+      ? [
+          zBandLo + (zBandHi - zBandLo) * 0.25 + 0.013,
+          zBandLo + (zBandHi - zBandLo) * 0.50 + 0.017,
+          zBandLo + (zBandHi - zBandLo) * 0.78 + 0.019,
+        ]
+      : [minZ + dimZ * 0.5 + 0.017];
+
+    const pinchHits = [];
+    for (const zCut of zSlices) {
+      const loops = sliceHorizontalLoops(zCut);
+      for (const loop of loops) {
+        const n = loop.length;
+        const unitEdge = (idx) => {
+          const a = loop[(idx + n) % n], b = loop[(idx + 1 + n) % n];
+          const dx = b[0] - a[0], dy = b[1] - a[1];
+          const l = Math.hypot(dx, dy);
+          return l > 1e-6 ? { u: [dx / l, dy / l], l } : { u: [1, 0], l: 0 };
+        };
+        const edges = new Array(n);
+        for (let k = 0; k < n; k++) edges[k] = unitEdge(k);
+
+        const hasConvexArc = (startIdx, stepDir) => {
+          let convexCount = 0;
+          let arcAngle = 0;
+          for (let s = 1; s <= 5; s++) {
+            const e1 = edges[(startIdx + stepDir * (s - 1) + n * 4) % n];
+            const e2 = edges[(startIdx + stepDir * s + n * 4) % n];
+            if (e1.l > 2.4 || e2.l > 2.4) break;
+            const prevE = stepDir > 0 ? e1 : e2;
+            const nextE = stepDir > 0 ? e2 : e1;
+            const cr = prevE.u[0] * nextE.u[1] - prevE.u[1] * nextE.u[0];
+            const dt = Math.max(-1, Math.min(1, prevE.u[0] * nextE.u[0] + prevE.u[1] * nextE.u[1]));
+            if (cr > 0.02 && cr < 0.75) {
+              convexCount++;
+              arcAngle += Math.acos(dt);
+            } else {
+              break;
+            }
+          }
+          return convexCount >= 2 && arcAngle >= (14 * Math.PI) / 180;
+        };
+
+        for (let k = 0; k < n; k++) {
+          const ePrev = edges[(k - 1 + n) % n];
+          const eNext = edges[k];
+          const turn = ePrev.u[0] * eNext.u[1] - ePrev.u[1] * eNext.u[0];
+          const cosA = Math.max(-1, Math.min(1, ePrev.u[0] * eNext.u[0] + ePrev.u[1] * eNext.u[1]));
+          // Sharp concave V-cusp (< ~70° interior angle, all the way down to 0° tangent kiss where sin(180°)->0!)
+          if (turn < -0.02 && cosA < -0.35) {
+            if (hasConvexArc(k, 1) || hasConvexArc((k - 1 + n) % n, -1)) {
+              const interiorDeg = 180 - (Math.acos(cosA) * 180) / Math.PI;
+              pinchHits.push({ p: [loop[k][0], loop[k][1], zCut], deg: interiorDeg });
+            }
+          }
+        }
+      }
+    }
+
+    // Require persistence across >=2 slices (when 3 slices sampled) to filter isolated chamfer transitions
+    const minPersist = zSlices.length >= 2 ? 2 : 1;
+    const clusters = [];
+    for (const h of pinchHits) {
+      let c = clusters.find((cl) => Math.hypot(cl.x - h.p[0], cl.y - h.p[1]) < 1.5);
+      if (!c) {
+        c = { x: h.p[0], y: h.p[1], z: h.p[2], deg: h.deg, slices: new Set() };
+        clusters.push(c);
+      }
+      c.slices.add(h.p[2].toFixed(1));
+      if (h.deg < c.deg) c.deg = h.deg;
+    }
+    const worstPinch = clusters.filter((c) => c.slices.size >= minPersist).sort((a, b) => a.deg - b.deg)[0];
+    if (worstPinch) {
+      warnings.push(
+        `PINCHED_CORNER_NOTCH: Sharp ~${worstPinch.deg.toFixed(0)}° kissing-fillet V-notch detected near (${worstPinch.x.toFixed(1)}, ${worstPinch.y.toFixed(1)}, ${worstPinch.z.toFixed(1)}) mm (typical of two \`roundedRect\` shapes unioned edge-to-edge). Overlap branches by >= R_corner or add a solid square root bridge across the corner.`,
+      );
+    }
+  }
+
+  // Check 4d: Thin Structural Ligament Detection on Heavy Structural Parts (`THIN_STRUCTURAL_LIGAMENT`)
+  // Distinguishes heavy structural brackets (vol >= 25 cm^3, median wall >= 6 mm) that have a localized
+  // weak ligament (0.8..2.65 mm) near a dovetail/slot/cutout from intentionally thin-walled enclosures.
+  if (volumeMm3 >= 25000 && dimZ >= 12.0) {
+    const tallVertFaces = [];
+    for (let i = 0; i < faces.length; i++) {
+      const f = faces[i];
+      if (Math.abs(f.n[2]) > 0.15) continue;
+      if (f.z1 - f.z0 < 5.0 || f.area < 2.0) continue;
+      if (f.centroid[2] < minZ + 2.2 || f.centroid[2] > maxZ - 2.2) continue;
+      tallVertFaces.push(i);
+    }
+    if (tallVertFaces.length >= 4) {
+      const wallSamples = [];
+      let worstLigament = null;
+      const ligStep = Math.max(1, Math.floor(tallVertFaces.length / 400));
+      for (let si = 0; si < tallVertFaces.length; si += ligStep) {
+        const fi = tallVertFaces[si];
+        const f = faces[fi];
+        const dir = [-f.n[0], -f.n[1], -f.n[2]];
+        const origin = add3(f.centroid, scale3(dir, 1e-3));
+        let bestT = Infinity;
+        let bestTf = null;
+        for (let tj = 0; tj < tallVertFaces.length; tj++) {
+          const j = tallVertFaces[tj];
+          if (j === fi) continue;
+          const tf = faces[j];
+          if (origin[2] < tf.z0 - 0.1 || origin[2] > tf.z1 + 0.1) continue;
+          const t = rayIntersectTri(origin, dir, tf.a, tf.b, tf.c, 0.05, 45.0);
+          if (t !== null && t < bestT) {
+            bestT = t;
+            bestTf = tf;
+          }
+        }
+        if (bestTf && bestT < 45.0 && dot3(f.n, bestTf.n) < -0.85) {
+          wallSamples.push(bestT);
+          if (bestT >= 0.78 && bestT < 2.65) {
+            if (!worstLigament || bestT < worstLigament.thick) {
+              worstLigament = { thick: bestT, pt: f.centroid };
+            }
+          }
+        }
+      }
+      if (worstLigament && wallSamples.length >= 6) {
+        wallSamples.sort((a, b) => a - b);
+        const medianWall = wallSamples[Math.floor(wallSamples.length * 0.5)];
+        const thinFrac = wallSamples.filter((w) => w < 2.75).length / wallSamples.length;
+        // Only warn when the part is a heavy solid (median >= 6 mm) with a localized thin neck (< 35% of walls)
+        if (medianWall >= 6.0 && thinFrac < 0.35) {
+          warnings.push(
+            `THIN_STRUCTURAL_LIGAMENT: Localized thin wall (~${worstLigament.thick.toFixed(2)} mm < 2.65 mm, vs. part median ${medianWall.toFixed(1)} mm) near (${worstLigament.pt.map((v) => v.toFixed(1)).join(', ')}) mm on heavy structural part (${(volumeMm3 / 1000).toFixed(1)} cm^3). Thicken cutout/dovetail/bore ligaments to >= 4–8 mm to avoid shear/peel failure.`,
+          );
+        }
+      }
+    }
   }
 
   return {
@@ -1554,7 +1814,16 @@ function verifyProjectHtmlAssembly(projectDir) {
     }
   }
 
-  const printableIds = new Set(capturedSpec.parts.map((p) => p.id));
+  const allPartIds = new Set(capturedSpec.parts.map((p) => p.id));
+  const cotsPartIds = new Set(capturedSpec.parts.filter((p) => isCotsSpecPart(p)).map((p) => p.id));
+  const printableOnlyIds = new Set(capturedSpec.parts.filter((p) => !isCotsSpecPart(p)).map((p) => p.id));
+  const cotsStlNames = new Set(
+    capturedSpec.parts
+      .filter((p) => isCotsSpecPart(p) && p.file)
+      .map((p) => basename(String(p.file))),
+  );
+  // Keep `printableIds` naming all declared `spec.parts` (printable + COTS) for assembly entry/connectivity checks
+  const printableIds = allPartIds;
   const steps = Array.isArray(capturedSpec.steps) && capturedSpec.steps.length ? capturedSpec.steps : [{}];
   const maxT = Math.max(0, steps.length - 1);
   const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
@@ -1784,7 +2053,9 @@ function verifyProjectHtmlAssembly(projectDir) {
       ];
     }
 
-    const refSnaps = snapsAtZero.filter((s) => !printableIds.has(s.id));
+    const refSnaps = snapsAtZero.filter((s) => !allPartIds.has(s.id));
+    const printableOnlySnaps = snapsAtZero.filter((s) => printableOnlyIds.has(s.id));
+    const cotsSnaps = snapsAtZero.filter((s) => cotsPartIds.has(s.id));
     if (refSnaps.length === 0 && printableSnaps.length > 0 && stabilitySummary.assemblyCoM) {
       // Free-standing assembly: check that Assembly CoM projects inside ground support convex hull (X, Z)
       const groundPts = [];
@@ -1830,6 +2101,17 @@ function verifyProjectHtmlAssembly(projectDir) {
           if (findVolumetricCollision(dropped, sB, 0.08) !== null || minSurfaceDistanceApprox(dropped, sB, 0.12) <= 0.08) {
             restsOn.get(sA.id).add(sB.id);
           }
+        }
+      }
+    }
+
+    // Threaded/press-fit COTS hardware coaxially mated with a nut or bore (gap <= 0.30 mm) is coupled axially by threads
+    for (const cSnap of cotsSnaps) {
+      for (const sB of snapsAtZero) {
+        if (cSnap.id === sB.id) continue;
+        if (minSurfaceDistanceApprox(cSnap, sB, 0.35) <= 0.30) {
+          restsOn.get(cSnap.id)?.add(sB.id);
+          restsOn.get(sB.id)?.add(cSnap.id);
         }
       }
     }
@@ -1888,6 +2170,193 @@ function verifyProjectHtmlAssembly(projectDir) {
         );
       }
     });
+
+    // 4D. Bolted Clamping Symmetry Audit (`ASYMMETRIC_CLAMP_SUPPORT`)
+    // For every elongated reference fastener (`_bolt_*`, `_screw_*`, `_pin_*`), verify that mated
+    // printable pairs clamped by that bolt carry coplanar contact on BOTH sides of the bolt axis
+    // rather than meshing only on one side while leaving an unsupported air gap on the opposite flange.
+    const distPtToHull2D = (pt, hull) => {
+      if (pointInConvexPolygon2D(pt, hull, 0.0)) return { dist: 0, dir: [0, 0] };
+      let bestDistSq = Infinity;
+      let bestQ = hull[0];
+      for (let i = 0; i < hull.length; i++) {
+        const a = hull[i], b = hull[(i + 1) % hull.length];
+        const abx = b[0] - a[0], aby = b[1] - a[1];
+        const lenSq = abx * abx + aby * aby;
+        let t = lenSq > 1e-12 ? ((pt[0] - a[0]) * abx + (pt[1] - a[1]) * aby) / lenSq : 0;
+        t = Math.max(0, Math.min(1, t));
+        const qx = a[0] + t * abx, qy = a[1] + t * aby;
+        const dSq = (pt[0] - qx) * (pt[0] - qx) + (pt[1] - qy) * (pt[1] - qy);
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          bestQ = [qx, qy];
+        }
+      }
+      const d = Math.sqrt(bestDistSq);
+      return {
+        dist: d,
+        dir: d > 1e-9 ? [(pt[0] - bestQ[0]) / d, (pt[1] - bestQ[1]) / d] : [0, 0],
+      };
+    };
+
+    const rayIntervalsAlongAxis = (tris, origin, dir) => {
+      const hits = [];
+      for (let i = 0; i < tris.length; i++) {
+        const tri = tris[i];
+        const t = rayIntersectTri(origin, dir, tri.a, tri.b, tri.c, -1e5, 1e5);
+        if (t !== null) hits.push(t);
+      }
+      if (hits.length < 2) return [];
+      hits.sort((a, b) => a - b);
+      // Merge coincident shared-edge hits (< 1e-3 mm)
+      const uniq = [hits[0]];
+      for (let i = 1; i < hits.length; i++) {
+        if (hits[i] - uniq[uniq.length - 1] > 1e-3) uniq.push(hits[i]);
+      }
+      const intervals = [];
+      for (let i = 0; i + 1 < uniq.length; i += 2) {
+        if (uniq[i + 1] - uniq[i] > 0.05) intervals.push([uniq[i], uniq[i + 1]]);
+      }
+      return intervals;
+    };
+
+    const fastenerRe = /(bolt|screw|rod|stud|fastener|pin)/i;
+    const reportedClampPairs = new Set();
+    const fastenerCandidates = [...cotsSnaps, ...refSnaps];
+    for (const ref of fastenerCandidates) {
+      if (!fastenerRe.test(ref.id) || ref.tris.length < 6) continue;
+      // Principal axis of fastener vertices via 3x3 covariance power iteration
+      let mx = 0, my = 0, mz = 0, vc = 0;
+      const vPts = [];
+      for (const t of ref.tris) {
+        for (const p of [t.a, t.b, t.c]) {
+          mx += p[0]; my += p[1]; mz += p[2]; vc++;
+          vPts.push(p);
+        }
+      }
+      mx /= vc; my /= vc; mz /= vc;
+      const cF = [mx, my, mz];
+      let c00 = 0, c01 = 0, c02 = 0, c11 = 0, c12 = 0, c22 = 0;
+      for (const p of vPts) {
+        const dx = p[0] - mx, dy = p[1] - my, dz = p[2] - mz;
+        c00 += dx * dx; c01 += dx * dy; c02 += dx * dz;
+        c11 += dy * dy; c12 += dy * dz; c22 += dz * dz;
+      }
+      const spans = [ref.max[0] - ref.min[0], ref.max[1] - ref.min[1], ref.max[2] - ref.min[2]];
+      let u = spans[0] >= spans[1] && spans[0] >= spans[2] ? [1, 0, 0] : (spans[1] >= spans[2] ? [0, 1, 0] : [0, 0, 1]);
+      for (let it = 0; it < 10; it++) {
+        u = norm3([
+          c00 * u[0] + c01 * u[1] + c02 * u[2],
+          c01 * u[0] + c11 * u[1] + c12 * u[2],
+          c02 * u[0] + c12 * u[1] + c22 * u[2],
+        ]);
+      }
+      // Verify fastener is elongated (axial length >= 1.8x diameter)
+      let uMin = Infinity, uMax = -Infinity, rMax = 0;
+      for (const p of vPts) {
+        const rel = sub3(p, cF);
+        const ax = dot3(rel, u);
+        if (ax < uMin) uMin = ax;
+        if (ax > uMax) uMax = ax;
+        const perp = sub3(rel, scale3(u, ax));
+        const r = len3(perp);
+        if (r > rMax) rMax = r;
+      }
+      const boltLen = uMax - uMin;
+      if (rMax < 0.8 || boltLen < rMax * 3.6) continue;
+
+      // Orthonormal basis (e1, e2) perpendicular to bolt axis u
+      const seed = Math.abs(u[0]) < 0.85 ? [1, 0, 0] : [0, 1, 0];
+      const e1 = norm3(cross3(u, seed));
+      const e2 = norm3(cross3(u, e1));
+
+      // Find printable parts pierced/touched by this fastener
+      const touched = printableOnlySnaps.filter((ps) => minSurfaceDistanceApprox(ref, ps, 1.4) <= 1.2);
+      if (touched.length < 2) continue;
+
+      for (let i = 0; i < touched.length; i++) {
+        for (let j = i + 1; j < touched.length; j++) {
+          const pA = touched[i], pB = touched[j];
+          const pairKey = pA.id < pB.id ? `${pA.id}|${pB.id}|${ref.id}` : `${pB.id}|${pA.id}|${ref.id}`;
+          if (reportedClampPairs.has(pairKey)) continue;
+          if (minSurfaceDistanceApprox(pA, pB, 0.85) > 0.65) continue;
+
+          // Filter triangles in local clamping zone around bolt (radius <= 28 mm perpendicular to u)
+          const filterLocal = (snap) => {
+            const out = [];
+            for (const tri of snap.tris) {
+              const tc = [
+                (tri.a[0] + tri.b[0] + tri.c[0]) / 3,
+                (tri.a[1] + tri.b[1] + tri.c[1]) / 3,
+                (tri.a[2] + tri.b[2] + tri.c[2]) / 3,
+              ];
+              const rel = sub3(tc, cF);
+              const ax = dot3(rel, u);
+              if (ax < uMin - 4.0 || ax > uMax + 4.0) continue;
+              const p1 = dot3(rel, e1), p2 = dot3(rel, e2);
+              if (p1 * p1 + p2 * p2 <= 36.0 * 36.0) out.push(tri);
+            }
+            return out;
+          };
+          const localA = filterLocal(pA);
+          const localB = filterLocal(pB);
+          if (localA.length < 6 || localB.length < 6) continue;
+
+          // Sample 2D grid perpendicular to bolt axis u around bolt origin (0, 0)
+          const stepMm = 1.6;
+          const R_ZONE = 24.0;
+          const overlapSamples = [];
+          const contactPts = [];
+          for (let gx = -R_ZONE; gx <= R_ZONE + 0.01; gx += stepMm) {
+            for (let gy = -R_ZONE; gy <= R_ZONE + 0.01; gy += stepMm) {
+              const r2 = gx * gx + gy * gy;
+              if (r2 > R_ZONE * R_ZONE || r2 < (rMax + 0.6) * (rMax + 0.6)) continue;
+              const orig = add3(cF, add3(scale3(e1, gx), scale3(e2, gy)));
+              const ivA = rayIntervalsAlongAxis(localA, orig, u);
+              if (!ivA.length) continue;
+              const ivB = rayIntervalsAlongAxis(localB, orig, u);
+              if (!ivB.length) continue;
+              // Closest mating gap along u between A's solid intervals and B's solid intervals
+              let minGap = Infinity;
+              for (const [a0, a1] of ivA) {
+                for (const [b0, b1] of ivB) {
+                  const g = Math.max(0, Math.max(a0 - b1, b0 - a1));
+                  if (g < minGap) minGap = g;
+                }
+              }
+              if (minGap <= 6.0) {
+                overlapSamples.push({ pt: [gx, gy], gap: minGap });
+                if (minGap <= 0.72) contactPts.push([gx, gy]);
+              }
+            }
+          }
+
+          if (contactPts.length >= 6 && overlapSamples.length >= 10) {
+            const hull = convexHull2D(contactPts);
+            const { dist: boltOffset, dir: outDir } = distPtToHull2D([0, 0], hull);
+            if (boltOffset >= 1.8) {
+              // Measure how far unsupported overlapping flange (gap > 0.90 mm) extends past bolt along outDir
+              let maxUnsupportedOverhang = 0;
+              let maxUnsupportedGap = 0;
+              for (const s of overlapSamples) {
+                if (s.gap <= 0.90) continue;
+                const proj = s.pt[0] * outDir[0] + s.pt[1] * outDir[1];
+                if (proj > maxUnsupportedOverhang) {
+                  maxUnsupportedOverhang = proj;
+                  maxUnsupportedGap = s.gap;
+                }
+              }
+              if (maxUnsupportedOverhang >= 2.8) {
+                reportedClampPairs.add(pairKey);
+                warnings.push(
+                  `ASYMMETRIC_CLAMP_SUPPORT: Clamped pair \`${pA.id}\` <-> \`${pB.id}\` (bolt \`${ref.id}\`) only contacts on one side of the bolt axis (bolt offset ${boltOffset.toFixed(1)} mm outside contact zone) while ${maxUnsupportedOverhang.toFixed(1)} mm of overlapping flange sits over a ~${maxUnsupportedGap.toFixed(1)} mm air gap on the opposite side. Add a matching rear rack or equal-height bearing land straddling the bolt to prevent cocking/tilt when tightened.`,
+                );
+              }
+            }
+          }
+        }
+      }
+    }
   }
 
   return {
@@ -1897,6 +2366,7 @@ function verifyProjectHtmlAssembly(projectDir) {
     warnings,
     stepsChecked: tSamples.length,
     stability: stabilitySummary,
+    cotsStlNames: [...cotsStlNames],
   };
 }
 
@@ -1940,8 +2410,11 @@ function main() {
     process.exit(1);
   }
 
-  const partReports = stlFiles.map((f) => verifySingleStlPart(f, { plateSize }));
-  const assemblyReport = projectDir ? verifyProjectHtmlAssembly(projectDir) : { checked: false, ok: true, errors: [], warnings: [], stepsChecked: 0 };
+  const assemblyReport = projectDir
+    ? verifyProjectHtmlAssembly(projectDir)
+    : { checked: false, ok: true, errors: [], warnings: [], stepsChecked: 0, cotsStlNames: [] };
+  const cotsSet = new Set(assemblyReport.cotsStlNames || []);
+  const partReports = stlFiles.map((f) => verifySingleStlPart(f, { plateSize, isCots: cotsSet.has(basename(f)) }));
 
   const allOk = partReports.every((r) => r.ok) && assemblyReport.ok;
 
@@ -1950,14 +2423,22 @@ function main() {
   } else {
     console.log(`=== 3D Printing Mathematical & DfAM Verification ===`);
     for (const r of partReports) {
-      const status = r.ok ? 'PASS' : 'FAIL';
+      const status = r.ok ? (r.isCots ? 'PASS · COTS' : 'PASS') : 'FAIL';
       const m = r.metrics;
-      const dims = m ? `${m.dimensionsMm.x}×${m.dimensionsMm.y}×${m.dimensionsMm.z} mm, vol=${m.volumeMm3} mm³, bed=${m.bedContactAreaMm2} mm²` : '';
+      const dims = m
+        ? (r.isCots
+            ? `${m.dimensionsMm.x}×${m.dimensionsMm.y}×${m.dimensionsMm.z} mm, vol=${m.volumeMm3} mm³, non-printed hardware`
+            : `${m.dimensionsMm.x}×${m.dimensionsMm.y}×${m.dimensionsMm.z} mm, vol=${m.volumeMm3} mm³, bed=${m.bedContactAreaMm2} mm²`)
+        : '';
       console.log(`\n[${status}] ${r.name} (${dims})`);
       for (const err of r.errors) console.log(`  ✗ ERROR:   ${err}`);
       for (const warn of r.warnings) console.log(`  ! WARNING: ${warn}`);
       if (!r.errors.length && !r.warnings.length) {
-        console.log(`  ✓ Watertight manifold, flat on Z=0, 0 mid-air islands, support-friendly overhangs.`);
+        if (r.isCots) {
+          console.log(`  ✓ Watertight 2-manifold COTS hardware mesh (excluded from FDM build plate).`);
+        } else {
+          console.log(`  ✓ Watertight manifold, flat on Z=0, 0 mid-air islands, support-friendly overhangs.`);
+        }
       }
     }
 

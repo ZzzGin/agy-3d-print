@@ -767,6 +767,24 @@ button:focus-visible {
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.2);
 }
 
+.wk-cots-badge {
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-family: var(--ag-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--ag-fg-muted);
+  background: var(--ag-kbd);
+  border: 1px solid var(--ag-border);
+}
+
+.wk-cots-badge + .wk-swatch {
+  margin-left: 4px;
+}
+
 .wk-focus-chip .wk-swatch { margin-left: 0; }
 
 /* ------------------------------------------------------------------------ */

@@ -107,15 +107,18 @@ peeling torque at perimeter corners on `Z = 0`.
      corner lift causes the nozzle to squish upper layers into a visible
      **bilateral outward bulge** on both wall faces.
    - **Solution — Add Mouse Ears (`鼠耳助粘圆片`) to increase local contact area**:
-     - **First choice (assembly-clean) — Slicer-Native Mouse Ears in `.3mf`**:
-       Use `pack_3mf_plate.mjs --brim mouse_ear --brim-gap 0` (writes
-       `brim_type="mouse_ear"`, `brim_width=10–15 mm`, `brim_object_gap="0"` in
-       Bambu Studio / OrcaSlicer `model_settings.config`). Setting **`0.0 mm`
+     - **First choice (assembly-clean) — Manual Slicer Mouse Ears**:
+       Keep `.stl` and `.3mf` files geometry-clean (do NOT write Orca-only
+       `brim_type="mouse_ear"` into `.3mf`, which Bambu Studio rejects!), and
+       instruct the user in the manual slicer checklist to enable Mouse Ears in
+       their slicer: in **Bambu Studio**, set `Others → Brim type = Painted` and
+       use the top toolbar **`Brim Ears`** tool (`10–15 mm` discs); in
+       **OrcaSlicer**, set `Others → Brim type = Mouse ear`. Setting **`0.0 mm`
        brim-object gap** on `ABS/ASA/PC/PA` is critical—the default `0.1 mm`
        gap lets warping tips peel cleanly off the brim while the brim stays on
        the plate!
-     - **Alternative — Sacrificial CAD Mouse Ears (`cad.mouseEar`)**: When
-       targeting generic slicers without native mouse-ear brims, union a
+     - **Alternative — Sacrificial CAD Mouse Ears (`cad.mouseEar`)**: When the
+       user explicitly asks for baked-in helper discs for generic slicers, union a
        `0.40 mm` (2-layer) × `Ø 16–22 mm` tear-off disc (`cad.mouseEar(x, y,
        { diameter: 18, height: 0.40 })`) onto the warp-prone tip at `Z = 0`
        (trim off cleanly with a deburring tool after printing; note that
@@ -235,10 +238,18 @@ Different polymers differ sharply in thermal shrinkage, surface stiction, string
   - **Curved Outer Taper vs. Inner Cavity Pinch Pitfall**: When tapering an exterior base or shoulder inward (`C²` rounded plinth/collar), bevel or step the **interior** chamber corner inward in tandem so opposing inner/outer walls never pinch below `1.6–2.4 mm`.
   - **Sharp Functional Teeth / Cutters (`< 65°` tear cusps)**: Lock angular grid `N_THETA` to an integer multiple of `LCM(all part symmetries)` (e.g., `LCM(3 lugs, 4 cusps, 6 grooves) = 12 -> 120`) so sharp cusp tips land on exact mesh vertices rather than blunting between steps; keep `>= 1.2 mm` backing `1 mm` behind the tip and recommend slicer **Arachne** walls.
 - **Internal Corner Fillets**: Add `R >= 1.5–3.0 mm` fillets at loaded 90° internal corners.
-- **Metric Fastener Quick Reference (`mm`)**:
-  - **M3**: Clearance `Ø 3.4`, self-tap `Ø 2.7–2.8`, hex nut `5.7` AF (`depth 2.6`), heat-set insert `Ø 4.0–4.2`.
-  - **M4**: Clearance `Ø 4.4`, self-tap `Ø 3.6–3.7`, hex nut `7.25` AF (`depth 3.4`), heat-set insert `Ø 5.2–5.6`.
-  - **M5**: Clearance `Ø 5.5`, self-tap `Ø 4.5–4.6`, hex nut `8.25` AF (`depth 4.2`).
+- **Hex Fastener Negative-Tolerance Trap & Snap-Cap / Nut-Trap Retention Rules (`螺丝帽/螺母帽防松脱与零旷量螺母槽铁律`)**:
+  - **Root cause of loose screw/nut caps**: Both Metric (ISO 4032 / DIN 934) and North American Imperial (ASME B18.2.1 / B18.2.2) steel hex heads & nuts are manufactured **strictly at or BELOW nominal WAF** so wrenches always fit (`7/16"` nominal `11.11 mm` measures **`10.87–11.11 mm`**; `5/16"` nominal `7.94 mm` measures **`7.67–7.94 mm`**; `M3` `5.50 mm` -> **`5.32–5.50 mm`**; `M4` `7.00 mm` -> **`6.78–7.00 mm`**; `M5` `8.00 mm` -> **`7.78–8.00 mm`**). Using `clearSnug` (`0.12–0.16 mm/side`) on a plain smooth hex cap creates `0.30–0.55 mm` of slop—every cap falls right off!
+  - **1. Friction-Held Hex Bolt/Nut Caps & Press-On Knobs (`螺丝帽/螺母帽`)**: **NEVER** size a press-on hex cap with `clearSnug` or a smooth oversized polygon. Always use **`cad.hexNutPocket(nominalAF, depth, { mode: 'cap' })`** (`nominal + 0.05 mm/side` base hex + **6 inward axial crush ribs `0.22 mm` proud** along flat centers + `0.50 mm × 45°` mouth lead-in), which absorbs the entire `0.25 mm` hardware spread and grips tightly without splitting plastic walls.
+  - **2. Plastic-to-Plastic Snap-In Medallions & Screw-Hole Plugs (`塑料中心盖/饰盖`)**: **NEVER** retain a flush medallion or cover plug with an undersized smooth cylinder (`clearSnug` air gap). Always use **`cad.snapColletPlug(boreD, height, { nTabs: 4, interference: 0.14 })`** (slotted flexible spring collet fingers with `0.12–0.18 mm/side` radial interference + `45°` lead-in) or 3–6 axial crush ribs.
+  - **3. Zero-Backlash Captive Hex Nut Traps (`防空程螺母槽`)**: Keep captive anti-spin nut pockets tight via **`cad.hexNutPocket(nominalAF, depth, { mode: 'captive' })`** (`0.06 mm/side` WAF clearance, NOT `0.15–0.18 mm/side`). On axial leadscrew/depth thumbwheels, never leave `> 0.30 mm` excess depth in an open-back recess—use a **side-entry enclosed captive nut slot** with height **`nut_thick + 0.06..0.12 mm`** to eliminate axial play completely.
+  - **4. Never Double-Dip Slicer `xy_hole_compensation` (`禁止叠加切片孔补偿`)**: When CAD already includes material-aware tolerances and crush ribs, keep slicer `XY hole compensation = 0.0 mm`—stacking `+0.06..0.10 mm` in the slicer silently widens every hex socket and cap recess by another `0.12–0.20 mm`!
+- **Metric & Imperial Fastener Quick Reference (`mm`)**:
+  - **M3** (nominal `5.50` AF, real `5.32–5.50`, thick `2.40`): Clearance bore `Ø 3.4`, self-tap `Ø 2.7–2.8`, hex cap `mode:'cap'` (`5.60` base + crush ribs), captive trap `5.62` AF, drop-in `5.70` AF, heat-set insert `Ø 4.0–4.2`.
+  - **M4** (nominal `7.00` AF, real `6.78–7.00`, thick `3.20`): Clearance bore `Ø 4.4`, self-tap `Ø 3.6–3.7`, hex cap `mode:'cap'` (`7.10` base + crush ribs), captive trap `7.12` AF, drop-in `7.20` AF, heat-set insert `Ø 5.2–5.6`.
+  - **M5** (nominal `8.00` AF, real `7.78–8.00`, thick `4.70`): Clearance bore `Ø 5.5`, self-tap `Ø 4.5–4.6`, hex cap `mode:'cap'` (`8.10` base + crush ribs), captive trap `8.12` AF, drop-in `8.20` AF.
+  - **#6-32** (nominal `5/16" = 7.94` AF, real `7.67–7.94`, thick `2.78`): Clearance bore `Ø 3.9`, hex cap `mode:'cap'`, captive trap `8.06` AF, side-slot height `2.86–2.90`.
+  - **1/4"-20** (nominal `7/16" = 11.11` AF, real `10.87–11.11`, nut thick `5.56`, bolt head `3.97`): Clearance bore `Ø 6.85–6.90`, hex cap `mode:'cap'` (`11.21` base + crush ribs), captive trap `11.23` AF, drop-in `11.31` AF.
 
 ---
 
@@ -256,3 +267,20 @@ Slicers (Bambu Studio / OrcaSlicer / PrusaSlicer) slice `.stl` triangles **liter
    - Avoid `smoothstep` (`3u² - 2u³`) for radial turbine swirls from rim to hub (its zero slopes at both ends concentrate bending into an abrupt mid-span elbow); prefer monotonic single-arc profiles such as `1 - cos(π u / 2)`.
 4. **Triangle Count Budget (`单件与总装面数预算`)**:
    - Target **`<= 25,000` triangles per STL part** and **`<= 45,000` triangles per assembly** so both the 3D Viewer and desktop slicers stay instant.
+
+---
+
+## 7. Structural Joint Integrity: Clamping Symmetry, Boolean Overlap & Load-Bearing Ligaments (`结构连接防呆铁律：防偏载、防圆角缩颈、防受力薄壁`)
+
+Watertight topology and collision-free assembly do **not** guarantee a joint will survive clamping torque or cantilevered loads. Apply all three mechanical invariants on every bracket, rail, jaw, and bolted splice:
+
+1. **Bolted Clamping Force Symmetry (`螺栓压紧面双侧平衡法则`)**:
+   - Whenever two overlapping/mating parts are clamped together by a bolt or screw passing through a bore or adjustment slot (e.g., sliding tablet jaws, serrated saddle bridges, adjustable rails), **both sides of the bolt centerline must carry coplanar mating contact** — either **twin interlocking racks/serrations straddling the bolt**, or a rack on one side paired with an equal-height flat bearing land on the opposite side.
+   - **Never** leave an open recessed gap (`> 0.8 mm`) on one side of a clamping bolt while mating teeth/lands contact only on the other side: tightening the bolt creates a cantilever prying moment that tilts the parts out of parallel and pops the teeth out of mesh.
+2. **Overlap All 2D Boolean Corner Joins — Never Butt-Tangent `roundedRect` (`禁止圆角矩形头尾相切拼合`)**:
+   - **Never** `CS.union` two `cad.roundedRect` profiles whose edges merely touch end-to-end (`x_max_A == x_min_B` or `y_max_A == y_min_B`). Both corner radii curve away from the tangent line, pinching an unintended sharp **V-notch / hourglass neck** that stays 100% watertight in STL yet concentrates fracture stress at the corner.
+   - Always **extend/overlap** joining branches into the parent wall by at least `>= R_corner`, or union a solid rectangular root bridge (`CS.square`) across the seam so outer edges stay flush and inner corners stay full-thickness.
+3. **Load-Bearing Cutout, Dovetail & Bore Ligament Thickness (`承重卡槽/燕尾/孔边最小安全壁厚`)**:
+   - Around primary cantilevered dovetails, nut traps, and structural bolt bores (`part volume >= 25 cm³`), maintain solid wall ligaments of **`>= 5.0–8.0 mm`** on **every** side of the cutout (above, below, and in front of sharp dovetail tips; `>= 3.2 mm` on secondary brackets).
+   - Never notch a bearing deck or step down a flange right beside a dovetail corner leaving a fragile `< 3.0 mm` vertical lip or thin neck; instead, raise or extend the mating deck **past** the cutout to form one unbroken continuous beam, and tie the underside into the load path with a triangular cantilever gusset.
+

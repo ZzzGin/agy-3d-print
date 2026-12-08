@@ -820,6 +820,19 @@ select:focus-visible {
   text-overflow: ellipsis;
 }
 
+.part-cots-badge {
+  flex-shrink: 0;
+  padding: 1px 4.5px;
+  border-radius: 3px;
+  font-family: var(--ag-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--ag-fg-muted);
+  background: var(--ag-kbd);
+  border: 1px solid var(--ag-border);
+}
+
 /* ------------------------------------------------------------------------ */
 /* Bottom-Left Axis Gizmo                                                    */
 /* ------------------------------------------------------------------------ */

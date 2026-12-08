@@ -44,18 +44,21 @@ export async function fetchProjectHtml(projectDir, cacheBust) {
   return res.text();
 }
 
-export async function fetchProject3mfBuffer(projectDir, cacheBust) {
+export async function fetchProject3mfBuffer(projectDir, cacheBust, plateNum = 0) {
   const qs = new URLSearchParams({ dir: projectDir, t: String(cacheBust || Date.now()) });
+  if (Number(plateNum) >= 1) qs.set('plate', String(Math.round(Number(plateNum))));
   const res = await sidecarFetch(`/api/project-3mf?${qs.toString()}`, { cache: 'no-store' });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.arrayBuffer();
 }
 
-export async function openProject3mfInSlicer(projectDir) {
+export async function openProject3mfInSlicer(projectDir, plateNum = 0) {
+  const payload = { dir: projectDir };
+  if (Number(plateNum) >= 1) payload.plate = Math.round(Number(plateNum));
   const res = await sidecarFetch('/api/open-in-slicer', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ dir: projectDir }),
+    body: JSON.stringify(payload),
   });
   if (!res.ok) {
     const text = await res.text().catch(() => '');
@@ -78,8 +81,8 @@ export async function fetchWalkthroughSdkAssets() {
   const opts = q ? { cache: 'no-store' } : {};
   const [threeJs, walkJs, walkCss] = await Promise.all([
     sidecarFetch(`/sdk-three.js${q}`, opts).then((r) => { if (!r.ok) throw new Error('sdk-three.js failed'); return r.text(); }),
-    sidecarFetch(`/sdk-walkthrough.js${q}`, opts).then((r) => { if (!r.ok) throw new Error('sdk-walkthrough.js failed'); return r.text(); }),
-    sidecarFetch(`/sdk-walkthrough.css${q}`, opts).then((r) => { if (!r.ok) throw new Error('sdk-walkthrough.css failed'); return r.text(); }),
+    sidecarFetch(`/sdk-walkthrough.js${q}`, { cache: 'no-store' }).then((r) => { if (!r.ok) throw new Error('sdk-walkthrough.js failed'); return r.text(); }),
+    sidecarFetch(`/sdk-walkthrough.css${q}`, { cache: 'no-store' }).then((r) => { if (!r.ok) throw new Error('sdk-walkthrough.css failed'); return r.text(); }),
   ]);
   cachedSdkAssets = { threeJs, walkJs, walkCss };
   return cachedSdkAssets;

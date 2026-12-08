@@ -13,9 +13,12 @@
     window.initProjectWalkthrough({
       title: '{{PROJECT_TITLE}}',
 
-      // 1. Printable STL parts from ./stl/ (exported Z-up; engine auto-rotates -90 deg X into Three.js Y-up)
+      // 1. Printable STL parts (`01_...stl`) + non-printed COTS hardware STLs (`cots_...stl` with `printable: false`)
+      //    from ./stl/ (exported Z-up; engine auto-rotates -90 deg X into Three.js Y-up; multiple instances may share one STL)
       parts: [
         // { id: 'base', label: '01 Base', file: 'stl/01_base.stl', color: '#3b82f6' },
+        // { id: 'm3_screw_1', label: 'M3 × 16 Socket Screw', file: 'stl/cots_01_m3_16_screw.stl', color: '#cbd5e1', printable: false },
+        // { id: 'm3_nut_1', label: 'M3 Hex Nut', file: 'stl/cots_02_m3_hex_nut.stl', color: '#94a3b8', printable: false },
       ],
 
       // 2. Ordered assembly / functional / disassembly steps (t scrubs continuously from 0 to steps.length - 1).
@@ -31,7 +34,7 @@
         },
       ],
 
-      // 3. Optional procedural context geometry (desk edge, pipe, cable, screws, etc.)
+      // 3. Optional procedural environment geometry (desk edge, wall, pipe, cable, workpiece, etc.)
       buildReferenceObjects(scene, meshesById, THREE) {
         // Example: const ref = new THREE.Mesh(...); scene.add(ref); meshesById._ref = ref;
       },

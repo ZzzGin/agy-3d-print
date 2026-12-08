@@ -15,8 +15,8 @@
  *   node render_walkthrough_frames.mjs <path/to/3d-output> [output_dir]
  */
 import { deflateSync } from 'node:zlib';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
 import vm from 'node:vm';
 
 const BASE_ZOOM_OUT = 1.48;
@@ -497,6 +497,157 @@ function renderSceneFrame(scene, camSpec, outW = 600, outH = 450, bannerText = '
   return encodeRgbPng(outW, outH, outRgb);
 }
 
+/**
+ * Render an orthographic top-down (-Z) contact sheet of every printable STL in `stlDir`
+ * so corner V-notches, dovetail ligament thickness, and twin-rack symmetry are immediately visible.
+ */
+function renderPartsTopOrthoSheet(stlDir, outW = 1200, outH = 900) {
+  const files = existsSync(stlDir)
+    ? readdirSync(stlDir).filter((f) => f.toLowerCase().endsWith('.stl')).sort()
+    : [];
+  if (!files.length) return null;
+
+  const rgb = new Uint8Array(outW * outH * 3);
+  for (let i = 0; i < outW * outH; i++) {
+    rgb[i * 3] = 244; rgb[i * 3 + 1] = 246; rgb[i * 3 + 2] = 249;
+  }
+
+  const topBannerH = 26;
+  const cols = Math.min(5, Math.max(1, Math.ceil(Math.sqrt(files.length * (outW / (outH - topBannerH))))));
+  const rows = Math.ceil(files.length / cols);
+  const cellW = Math.floor(outW / cols);
+  const cellH = Math.floor((outH - topBannerH) / rows);
+
+  // Draw crisp grid dividers
+  for (let r = 0; r < rows; r++) {
+    const gy = topBannerH + r * cellH;
+    for (let x = 0; x < outW; x++) {
+      const idx = (gy * outW + x) * 3;
+      rgb[idx] = 212; rgb[idx + 1] = 217; rgb[idx + 2] = 225;
+    }
+  }
+  for (let c = 1; c < cols; c++) {
+    const gx = c * cellW;
+    for (let y = topBannerH; y < outH; y++) {
+      const idx = (y * outW + gx) * 3;
+      rgb[idx] = 212; rgb[idx + 1] = 217; rgb[idx + 2] = 225;
+    }
+  }
+
+  const light1 = norm3([0.30, 0.35, 0.89]);
+  const light2 = norm3([-0.55, -0.40, 0.73]);
+  const baseCol = [176, 188, 206];
+
+  const drawTinyLabel = (x0, y0, maxW, label) => {
+    const txt = String(label || '').toUpperCase();
+    let cx = x0;
+    for (let i = 0; i < txt.length; i++) {
+      if (cx + 6 >= x0 + maxW) break;
+      const glyph = FONT_5X7[txt[i]] || FONT_5X7[' '];
+      for (let row = 0; row < 7; row++) {
+        const bits = glyph[row];
+        for (let col = 0; col < 5; col++) {
+          if ((bits >> (4 - col)) & 1) {
+            const px = cx + col, py = y0 + row;
+            if (px >= 0 && px < outW && py >= 0 && py < outH) {
+              const idx = (py * outW + px) * 3;
+              rgb[idx] = 35; rgb[idx + 1] = 43; rgb[idx + 2] = 56;
+            }
+          }
+        }
+      }
+      cx += 6;
+    }
+  };
+
+  for (let idx = 0; idx < files.length; idx++) {
+    const fName = files[idx];
+    const tris = parseStlBuffer(readFileSync(join(stlDir, fName)));
+    if (!tris.length) continue;
+
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (const t of tris) {
+      for (const p of [t.a, t.b, t.c]) {
+        if (p[0] < minX) minX = p[0]; if (p[0] > maxX) maxX = p[0];
+        if (p[1] < minY) minY = p[1]; if (p[1] > maxY) maxY = p[1];
+        if (p[2] < minZ) minZ = p[2]; if (p[2] > maxZ) maxZ = p[2];
+      }
+    }
+    const spanX = Math.max(1e-3, maxX - minX);
+    const spanY = Math.max(1e-3, maxY - minY);
+    const spanZ = Math.max(1e-3, maxZ - minZ);
+    const cx = (minX + maxX) * 0.5;
+    const cy = (minY + maxY) * 0.5;
+
+    const col = idx % cols;
+    const row = Math.floor(idx / cols);
+    const ox = col * cellW;
+    const oy = topBannerH + row * cellH;
+    const labelH = 16;
+    const pad = 10;
+    const availW = Math.max(20, cellW - pad * 2);
+    const availH = Math.max(20, cellH - labelH - pad * 2);
+    const scale = Math.min(availW / spanX, availH / spanY);
+    const midPx = ox + cellW * 0.5;
+    const midPy = oy + labelH + (cellH - labelH) * 0.5;
+
+    const zBuf = new Float32Array(cellW * cellH).fill(-Infinity);
+
+    for (const t of tris) {
+      const n = norm3(cross3(sub3(t.b, t.a), sub3(t.c, t.a)));
+      if (n[2] < -0.05) continue; // Back-face cull downward faces in top-down ortho view
+
+      const ax = (t.a[0] - cx) * scale + midPx - ox;
+      const ay = -(t.a[1] - cy) * scale + midPy - oy;
+      const bx = (t.b[0] - cx) * scale + midPx - ox;
+      const by = -(t.b[1] - cy) * scale + midPy - oy;
+      const cx2 = (t.c[0] - cx) * scale + midPx - ox;
+      const cy2 = -(t.c[1] - cy) * scale + midPy - oy;
+
+      const x0 = Math.max(1, Math.floor(Math.min(ax, bx, cx2)));
+      const x1 = Math.min(cellW - 2, Math.ceil(Math.max(ax, bx, cx2)));
+      const y0 = Math.max(labelH, Math.floor(Math.min(ay, by, cy2)));
+      const y1 = Math.min(cellH - 2, Math.ceil(Math.max(ay, by, cy2)));
+      if (x0 > x1 || y0 > y1) continue;
+
+      const area = (bx - ax) * (cy2 - ay) - (cx2 - ax) * (by - ay);
+      if (Math.abs(area) < 1e-4) continue;
+      const invArea = 1 / area;
+
+      const diff1 = Math.max(0, dot3(n, light1));
+      const diff2 = Math.max(0, dot3(n, light2));
+      const shadeBase = 0.28 + 0.54 * diff1 + 0.18 * diff2;
+
+      for (let py = y0; py <= y1; py++) {
+        for (let px = x0; px <= x1; px++) {
+          const sx = px + 0.5, sy = py + 0.5;
+          const w0 = ((bx - sx) * (cy2 - sy) - (cx2 - sx) * (by - sy)) * invArea;
+          const w1 = ((cx2 - sx) * (ay - sy) - (ax - sx) * (cy2 - sy)) * invArea;
+          const w2 = 1 - w0 - w1;
+          if (w0 < -1e-4 || w1 < -1e-4 || w2 < -1e-4) continue;
+          const zVal = w0 * t.a[2] + w1 * t.b[2] + w2 * t.c[2];
+          const cIdx = py * cellW + px;
+          if (zVal <= zBuf[cIdx]) continue;
+          zBuf[cIdx] = zVal;
+          // Depth-tint elevation slightly so stepped decks & recessed pockets pop clearly
+          const elev = 0.84 + 0.20 * ((zVal - minZ) / spanZ);
+          const s = shadeBase * elev;
+          const gIdx = ((oy + py) * outW + (ox + px)) * 3;
+          rgb[gIdx] = Math.min(255, Math.round(baseCol[0] * s));
+          rgb[gIdx + 1] = Math.min(255, Math.round(baseCol[1] * s));
+          rgb[gIdx + 2] = Math.min(255, Math.round(baseCol[2] * s));
+        }
+      }
+    }
+
+    const lbl = /^cots[_-]/i.test(fName) ? `[COTS] ${basename(fName, '.stl')}` : basename(fName, '.stl');
+    drawTinyLabel(ox + 6, oy + 5, cellW - 10, lbl);
+  }
+
+  drawBannerText(rgb, outW, outH, `PARTS TOP-DOWN ORTHO AUDIT (${files.length} STLS: PRINTABLE + COTS)`);
+  return encodeRgbPng(outW, outH, rgb);
+}
+
 // ---------------------------------------------------------------------------
 // 4. CLI Entrypoint
 // ---------------------------------------------------------------------------
@@ -606,6 +757,14 @@ function main() {
   const xrayPng = renderSceneFrame(scene, steps[0].cam, 600, 450, `X-RAY INTERNAL FIT AUDIT (t=0.0)`);
   writeFileSync(xrayPath, xrayPng);
   generated.push({ kind: 'xray', t: 0, step: 0, title: 'X-Ray Assembled Internal Fit', path: xrayPath });
+
+  // 3. Render Top-Down Orthographic Contact Sheet of all printable STLs for corner/ligament inspection
+  const orthoPng = renderPartsTopOrthoSheet(join(projectDir, 'stl'), 1200, 900);
+  if (orthoPng) {
+    const orthoPath = join(outDir, `frame_${String(generated.length + 1).padStart(2, '0')}_parts_top_ortho.png`);
+    writeFileSync(orthoPath, orthoPng);
+    generated.push({ kind: 'parts_ortho', t: 0, step: 0, title: 'Parts Top-Down Ortho Audit', path: orthoPath });
+  }
 
   console.log(JSON.stringify({ ok: true, outDir, frameCount: generated.length, frames: generated }, null, 2));
 }

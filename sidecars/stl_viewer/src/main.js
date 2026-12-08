@@ -88,8 +88,19 @@ const state = {
   submitting: false,
 };
 
+function isFileCots(fileEntryOrName) {
+  if (fileEntryOrName && typeof fileEntryOrName === 'object') {
+    if (fileEntryOrName.isCots || fileEntryOrName.printable === false) return true;
+    return /^cots[_-]/i.test(String(fileEntryOrName.name || ''));
+  }
+  return /^cots[_-]/i.test(String(fileEntryOrName || ''));
+}
+
 function formatPartLabel(filename) {
-  const raw = String(filename || '').replace(/\.stl$/i, '').replace(/^\d+[\s._-]*/, '');
+  const raw = String(filename || '')
+    .replace(/\.stl$/i, '')
+    .replace(/^cots[_-]+(?:\d+[_-]+)?/i, '')
+    .replace(/^\d+[\s._-]*/, '');
   const words = raw.split(/[_\s-]+/).filter(Boolean);
   if (!words.length) return String(filename || 'Part');
   return words
@@ -580,20 +591,22 @@ function renderPlateViewUi() {
   const pr = mf.printer || {};
   const kickerEl = $('plate-kicker');
   if (kickerEl) {
-    const brandMap = {
-      bambu: 'READY FOR BAMBU STUDIO',
-      prusa: 'READY FOR PRUSASLICER',
-      orca: 'READY FOR ORCASLICER',
-      creality: 'READY FOR CREALITY PRINT',
-      cura: 'READY FOR CURA',
-    };
-    kickerEl.textContent = brandMap[pr.brand] || 'READY FOR SLICER';
+    kickerEl.textContent = 'GEOMETRY-ONLY · MANUAL SLICER SETUP';
   }
   $('plate-printer-title').textContent = `${pr.name || 'Printer'} · ${pr.bedW || 256} × ${pr.bedD || 256} mm`;
 
   const plates = mf.plates || [];
   const pIdx = Math.max(0, Math.min(plates.length - 1, plateStage.activePlateIdx));
   const activePlate = plates[pIdx];
+
+  const openLbl = $('btn-open-slicer-label');
+  if (openLbl) {
+    openLbl.textContent = plates.length > 1 ? `Open Plate ${pIdx + 1} in Slicer` : 'Open in Slicer';
+  }
+  const dlLbl = $('btn-download-3mf-label');
+  if (dlLbl) {
+    dlLbl.textContent = plates.length > 1 ? `P${pIdx + 1} .3mf` : '.3mf';
+  }
 
   // Multi-plate switcher
   const switcher = $('plate-switcher');
@@ -770,9 +783,11 @@ async function requestAgentGenerate3mf() {
   });
 
   const outDir = state.projectDir || '(current project 3d-output)';
-  const partNames = state.files.map((f) => f.name);
+  const printableFiles = state.files.filter((f) => !isFileCots(f));
+  const cotsFiles = state.files.filter((f) => isFileCots(f));
+  const partNames = printableFiles.map((f) => f.name);
   const promptLines = [
-    `Please generate a brand-tailored 3MF build plate \`${outDir}/project.3mf\` using the \`3mf-slicer-export\` skill:`,
+    `Please arrange a clean geometry-only 3MF build plate \`${outDir}/project.3mf\` using the \`3mf-slicer-export\` and \`fdm-slicer-optimization\` skills:`,
     `- **Printer**: ${printer}`,
     `- **Filament Material**: ${defaultMat}`,
   ];
@@ -780,14 +795,17 @@ async function requestAgentGenerate3mf() {
     promptLines.push(`- **Additional Notes**: ${notes}`);
   }
   if (partNames.length) {
-    promptLines.push(`- **Project STL Parts (${partNames.length})**: ${partNames.map((n) => `\`${n}\``).join(', ')}`);
+    promptLines.push(`- **Printable STL Parts (${partNames.length})**: ${partNames.map((n) => `\`${n}\``).join(', ')}`);
+  }
+  if (cotsFiles.length) {
+    promptLines.push(`- **Excluded COTS Hardware (do NOT place on build plate)**: ${cotsFiles.map((f) => `\`${f.name}\``).join(', ')}`);
   }
   promptLines.push(
     '',
-    'Follow the `3mf-slicer-export` workflow:',
-    `1. Query and verify the exact hardware specs for **${printer}** (printable build volume, CoreXY vs. bed-slinger kinematics, chamber/bed-temp limits, keep-out zones, and native brand slicer ecosystem — check documentation if needed).`,
-    `2. Evaluate whether **${defaultMat}**${notes ? ' (and my notes above)' : ''} requires any CAD model / assembly clearance redesign, and whether **${printer}** or the part geometry calls for specialized settings (e.g., bed-slinger Y-axis orientation, warping/slender brim, XY shrinkage/hole compensation, per-part structural wall/infill reinforcement, or multi-plate splitting).`,
-    `3. **Confirm with me first** before modifying CAD geometry/tolerances or applying machine-specific / design-specific specialized settings (unless already explicitly specified in my notes above). Once confirmed—or immediately if only standard baseline packing is needed—generate \`${outDir}/project.3mf\` via \`pack_3mf_plate.mjs\`.`,
+    'Follow the `3mf-slicer-export` + `fdm-slicer-optimization` workflow:',
+    `1. Query and verify the exact hardware specs for **${printer}** (printable build volume \`W × D × H\`, CoreXY vs. bed-slinger Y-axis orientation, chamber/bed-temp limits, and physical keep-out zones).`,
+    `2. Check whether **${defaultMat}**${notes ? ' (and my notes above)' : ''} requires any CAD model / assembly clearance update in \`model.mjs\` — **confirm with me first ONLY if CAD geometry needs modifying** (do not inject brand-specific slicer settings into \`.3mf\`).`,
+    `3. Arrange the printable models cleanly onto \`${outDir}/project.3mf\` (plus individual \`plate_1.3mf .. plate_N.3mf\` files if spanning multiple plates so every plate opens 100% inside the bed) via \`pack_3mf_plate.mjs\`, and give me a **tailored Manual Slicer Settings Checklist with clear reasons** for what to set manually in my slicer.`,
   );
   const prompt = promptLines.join('\n');
 
@@ -826,10 +844,11 @@ function renderObjectsPartsList(files) {
   list.textContent = '';
 
   files.forEach((f, idx) => {
+    const cots = isFileCots(f);
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'part-row-btn' + (f.path === state.currentPath ? ' active' : '');
-    btn.title = f.name;
+    btn.className = 'part-row-btn' + (f.path === state.currentPath ? ' active' : '') + (cots ? ' is-cots' : '');
+    btn.title = cots ? `${f.name} (Non-printed COTS hardware)` : f.name;
 
     const idxSpan = document.createElement('span');
     idxSpan.className = 'part-idx';
@@ -840,6 +859,13 @@ function renderObjectsPartsList(files) {
     nameSpan.textContent = formatPartLabel(f.name);
 
     btn.append(idxSpan, nameSpan);
+    if (cots) {
+      const cotsBadge = document.createElement('span');
+      cotsBadge.className = 'part-cots-badge';
+      cotsBadge.textContent = 'COTS';
+      cotsBadge.title = 'Commercial Off-The-Shelf hardware (excluded from 3D printing)';
+      btn.appendChild(cotsBadge);
+    }
     btn.addEventListener('click', () => loadFromServer(f, false));
     list.appendChild(btn);
   });
@@ -1669,23 +1695,37 @@ $('btn-open-slicer').addEventListener('click', async () => {
     return;
   }
   try {
-    await openProject3mfInSlicer(state.projectDir);
-    showToast('Opening project.3mf in default 3D slicer…');
+    const plates = state.plateManifest?.plates || [];
+    const plateNum = plates.length > 1 ? (plateStage.activePlateIdx + 1) : 0;
+    const res = await openProject3mfInSlicer(state.projectDir, plateNum);
+    showToast(`Opening ${res?.fileName || (plateNum ? `plate_${plateNum}.3mf` : 'project.3mf')} in default 3D slicer…`);
   } catch (err) {
     showToast(`Could not launch slicer automatically: ${err.message}`);
   }
 });
 
-$('btn-download-3mf').addEventListener('click', () => {
+$('btn-download-3mf').addEventListener('click', async () => {
   if (!state.plateBuffer) {
     showToast('No .3mf archive loaded');
     return;
   }
-  const blob = new Blob([state.plateBuffer], { type: 'model/3mf' });
+  const plates = state.plateManifest?.plates || [];
+  const plateNum = plates.length > 1 ? (plateStage.activePlateIdx + 1) : 0;
+  let bufToSave = state.plateBuffer;
+  let dlName = `${state.projectName || 'project'}.3mf`;
+  if (plateNum >= 1 && !state.localMode && state.projectDir) {
+    try {
+      bufToSave = await fetchProject3mfBuffer(state.projectDir, Date.now(), plateNum);
+      dlName = `${state.projectName || 'project'}_plate_${plateNum}.3mf`;
+    } catch {
+      // Fallback to main buffer if per-plate file is absent
+    }
+  }
+  const blob = new Blob([bufToSave], { type: 'model/3mf' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${state.projectName || 'project'}.3mf`;
+  a.download = dlName;
   document.body.appendChild(a);
   a.click();
   a.remove();

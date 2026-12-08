@@ -245,6 +245,29 @@ function inferProjectOutputDir(candidatePath) {
   return null;
 }
 
+function readProjectCotsFileSet(outputDir) {
+  const cots = new Set();
+  const printable = new Set();
+  if (!outputDir) return cots;
+  const htmlPath = join(outputDir, 'project.html');
+  const st = safeStat(htmlPath);
+  if (!st || !st.isFile() || st.size > MAX_HTML_BYTES) return cots;
+  try {
+    const html = readFileSync(htmlPath, 'utf-8');
+    for (const m of html.matchAll(/\{[^{}]*?\bfile\s*:\s*['"](?:\.\/)?(?:stl\/)?([^'"]+\.stl)['"][^{}]*?\}/gi)) {
+      const src = m[0];
+      const fName = basename(m[1]);
+      if (/\bprintable\s*:\s*false\b/i.test(src) || /\bcots\s*:\s*true\b/i.test(src)) {
+        cots.add(fName);
+      } else {
+        printable.add(fName);
+      }
+    }
+  } catch {}
+  for (const p of printable) cots.delete(p);
+  return cots;
+}
+
 function listProjectStls(outputDir) {
   if (!outputDir) return [];
   const stlDir = join(outputDir, 'stl');
@@ -252,23 +275,31 @@ function listProjectStls(outputDir) {
   let entries;
   try { entries = readdirSync(dirToScan, { withFileTypes: true }); } catch { return []; }
 
+  const htmlCots = readProjectCotsFileSet(outputDir);
   const out = [];
   for (const e of entries) {
     if (e.name.startsWith('.') || !e.isFile() || extname(e.name).toLowerCase() !== '.stl') continue;
     const full = join(dirToScan, e.name);
     const checked = validateStlPath(full);
     if (checked) {
+      const fName = basename(checked.real);
+      const isCots = /^cots[_-]/i.test(fName) || htmlCots.has(fName);
       out.push({
         path: checked.real,
-        name: basename(checked.real),
+        name: fName,
         dir: basename(dirname(checked.real)),
         size: checked.st.size,
         mtimeMs: Math.floor(checked.st.mtimeMs),
+        isCots,
+        printable: !isCots,
       });
     }
   }
-  // Natural filename sort (01_..., 02_..., etc.)
-  out.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+  // Printable parts sort first (01_..., 02_...), followed by COTS hardware STLs (`cots_...`)
+  out.sort((a, b) => {
+    if (Boolean(a.isCots) !== Boolean(b.isCots)) return a.isCots ? 1 : -1;
+    return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+  });
   return out;
 }
 
@@ -447,7 +478,7 @@ app.api('/api/project-state', (data) => {
     projectDir || '',
     walkthroughMtime,
     `${has3mf ? 1 : 0}:${plate3mfMtime}:${plate3mfSize}`,
-    ...files.map((f) => `${f.path}:${f.mtimeMs}:${f.size}`),
+    ...files.map((f) => `${f.path}:${f.mtimeMs}:${f.size}:${f.isCots ? 1 : 0}`),
   ].join('|');
 
   if (data.etag && data.etag === etag) {
@@ -493,7 +524,11 @@ app.api('/api/project-html', (data) => {
 app.api('/api/project-3mf', (data) => {
   const dir = inferProjectOutputDir(data.dir);
   if (!dir) return new Response('Project directory not found', { status: 404 });
-  const p3mf = join(dir, 'project.3mf');
+  const plateNum = Math.round(Number(data?.plate || 0));
+  const candidateName = plateNum >= 1 && existsSync(join(dir, `plate_${plateNum}.3mf`))
+    ? `plate_${plateNum}.3mf`
+    : 'project.3mf';
+  const p3mf = join(dir, candidateName);
   const real = safeRealpath(p3mf);
   if (!real || !isAllowedPath(real)) return new Response('project.3mf not found', { status: 404 });
   const st = safeStat(real);
@@ -504,6 +539,7 @@ app.api('/api/project-3mf', (data) => {
     contentType: 'model/3mf',
     headers: {
       'Cache-Control': 'no-store',
+      'X-3MF-File': basename(real),
       'X-3MF-Mtime': String(Math.floor(st.mtimeMs)),
       'X-3MF-Size': String(st.size),
     },
@@ -513,11 +549,15 @@ app.api('/api/project-3mf', (data) => {
 app.api('/api/open-in-slicer', async (data) => {
   const dir = inferProjectOutputDir(data?.dir);
   if (!dir) return new Response('Project directory not found', { status: 404 });
-  const p3mf = join(dir, 'project.3mf');
+  const plateNum = Math.round(Number(data?.plate || 0));
+  const candidateName = plateNum >= 1 && existsSync(join(dir, `plate_${plateNum}.3mf`))
+    ? `plate_${plateNum}.3mf`
+    : 'project.3mf';
+  const p3mf = join(dir, candidateName);
   const real = safeRealpath(p3mf);
-  if (!real || !isAllowedPath(real)) return new Response('project.3mf not found', { status: 404 });
+  if (!real || !isAllowedPath(real)) return new Response(`${candidateName} not found`, { status: 404 });
   const st = safeStat(real);
-  if (!st || !st.isFile()) return new Response('project.3mf not found', { status: 404 });
+  if (!st || !st.isFile()) return new Response(`${candidateName} not found`, { status: 404 });
 
   await new Promise((resolveOpen, rejectOpen) => {
     const cb = (err) => (err ? rejectOpen(err) : resolveOpen());
@@ -530,7 +570,7 @@ app.api('/api/open-in-slicer', async (data) => {
     }
   });
 
-  return { ok: true, path: real };
+  return { ok: true, path: real, fileName: basename(real) };
 }, 'POST');
 
 app.api('/api/stl', (data) => {
