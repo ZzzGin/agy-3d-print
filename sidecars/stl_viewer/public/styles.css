@@ -1637,19 +1637,70 @@ select:focus-visible {
 }
 .generate-3mf-btn:disabled::after { display: none; }
 
-/* Top-Left Summary & Multi-Plate Switcher Card */
+/* Top-Left Summary, Multi-Plate Switcher & Slicer Checklist Card */
+:root {
+  --plate-card-w: clamp(308px, min(43vw, calc(100vw - 252px)), 452px);
+}
+
 .plate-summary-card {
   position: absolute;
   top: 60px;
   left: 12px;
-  width: clamp(238px, calc(100vw - 252px), 336px);
+  width: var(--plate-card-w);
+  max-height: calc(100% - 74px);
   padding: 13px 14px;
   border-radius: var(--r-lg);
   display: flex;
   flex-direction: column;
   gap: 10px;
+  overflow: hidden;
   z-index: 18;
   animation: ag-rise 0.3s var(--ease-out);
+}
+
+#plate-pane .axis-gizmo {
+  left: calc(var(--plate-card-w) + 22px);
+}
+
+.plate-card-top,
+.plate-switcher,
+.plate-filament-box,
+.plate-handoff-actions {
+  flex-shrink: 0;
+}
+
+.plate-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  flex-shrink: 0;
+  border-radius: var(--r-md);
+  border: 1px solid var(--ag-card-border);
+  background: var(--ag-fill);
+  color: var(--ag-fg-muted);
+  cursor: pointer;
+  transition: color 0.14s ease, background 0.14s ease, border-color 0.14s ease, transform 0.2s var(--ease-out);
+}
+
+.plate-icon-btn:hover {
+  color: var(--ag-fg);
+  background: var(--ag-hover);
+  border-color: color-mix(in srgb, var(--ag-primary) 45%, var(--ag-card-border));
+}
+
+.plate-icon-btn:hover svg {
+  transform: rotate(30deg);
+}
+
+.plate-icon-btn svg {
+  transition: transform 0.22s var(--ease-out);
+}
+
+.plate-icon-btn:active {
+  transform: scale(0.95);
 }
 
 .plate-card-top {
@@ -1826,6 +1877,322 @@ select:focus-visible {
 .plate-secondary-btn:hover {
   background: var(--ag-hover);
   border-color: var(--ag-primary);
+}
+
+/* Embedded Slicer Settings Table & Interactive Checklist */
+.plate-slicer-guide {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 auto;
+  border-radius: var(--r-md);
+  border: 1px solid var(--ag-border);
+  background: var(--ag-fill);
+  overflow: hidden;
+}
+
+.slicer-guide-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding-right: 6px;
+  border-bottom: 1px solid var(--ag-border);
+  background: color-mix(in srgb, var(--ag-fg) 3%, transparent);
+  flex-shrink: 0;
+}
+
+.plate-slicer-guide.collapsed .slicer-guide-header {
+  border-bottom: none;
+}
+
+.plate-slicer-guide.collapsed .slicer-guide-body {
+  display: none;
+}
+
+.plate-slicer-guide.collapsed .slicer-guide-chevron {
+  transform: rotate(-90deg);
+}
+
+.slicer-guide-toggle {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px 6px 10px;
+  border: none;
+  background: transparent;
+  color: var(--ag-fg);
+  font-family: var(--ag-font);
+  font-size: var(--fs-base);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  text-align: left;
+  cursor: pointer;
+}
+
+.slicer-guide-toggle:hover {
+  color: var(--ag-primary);
+}
+
+.slicer-guide-icon {
+  color: var(--ag-primary);
+  flex-shrink: 0;
+}
+
+.slicer-guide-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.slicer-guide-progress {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-family: var(--ag-mono);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0;
+  color: var(--ag-fg-2);
+  background: var(--ag-kbd);
+  font-variant-numeric: tabular-nums;
+}
+
+.slicer-guide-progress.done {
+  color: #ffffff;
+  background: var(--ag-ok);
+}
+
+.slicer-guide-chevron {
+  flex-shrink: 0;
+  color: var(--ag-fg-muted);
+  transition: transform 0.18s var(--ease-out);
+}
+
+.slicer-reset-btn {
+  flex-shrink: 0;
+  padding: 3px 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ag-fg-muted);
+  font-family: var(--ag-mono);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.slicer-reset-btn:hover {
+  color: var(--ag-fg);
+  background: var(--ag-hover);
+  border-color: var(--ag-border);
+}
+
+.slicer-guide-body {
+  display: block;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 8px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+
+.slicer-section-card {
+  border-radius: var(--r-md);
+  border: 1px solid var(--ag-border);
+  background: color-mix(in srgb, var(--ag-card) 62%, transparent);
+  overflow: hidden;
+}
+
+.slicer-section-card + .slicer-section-card {
+  margin-top: 9px;
+}
+
+.slicer-spec-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.slicer-spec-table thead th {
+  padding: 6.5px 9px;
+  background: color-mix(in srgb, var(--ag-fg) 4.5%, transparent);
+  border-bottom: 1px solid var(--ag-border);
+  font-family: var(--ag-mono);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--ag-fg-2);
+  text-align: left;
+}
+
+.slicer-spec-table thead th.col-val {
+  width: 36%;
+  text-align: right;
+}
+
+.slicer-spec-row {
+  border-bottom: 1px solid var(--ag-border);
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.slicer-spec-row:last-child {
+  border-bottom: none;
+}
+
+.slicer-spec-row:hover {
+  background: var(--ag-hover);
+}
+
+.slicer-spec-row td {
+  padding: 8px 9px;
+  vertical-align: top;
+}
+
+.slicer-spec-row td.cell-val {
+  text-align: right;
+  padding-left: 5px;
+}
+
+.slicer-param-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.slicer-chk-box {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  border-radius: 4px;
+  border: 1.5px solid color-mix(in srgb, var(--ag-fg) 32%, transparent);
+  background: var(--ag-card);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: transparent;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.slicer-spec-row.is-checked .slicer-chk-box,
+.slicer-check-item.is-checked .slicer-chk-box {
+  background: var(--ag-ok);
+  border-color: var(--ag-ok);
+  color: #ffffff;
+}
+
+.slicer-param-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.slicer-param-name {
+  font-size: var(--fs-md);
+  font-weight: 650;
+  line-height: 1.32;
+  color: var(--ag-fg);
+  word-break: break-word;
+}
+
+.slicer-param-loc {
+  font-family: var(--ag-mono);
+  font-size: var(--fs-xs);
+  line-height: 1.3;
+  color: var(--ag-primary);
+  word-break: break-word;
+}
+
+.slicer-param-reason {
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  color: var(--ag-fg-2);
+  word-break: break-word;
+}
+
+.slicer-val-pill {
+  display: inline-block;
+  max-width: 100%;
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: var(--ag-kbd);
+  border: 1px solid var(--ag-border);
+  font-family: var(--ag-mono);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--ag-fg);
+  word-break: break-word;
+  text-align: right;
+}
+
+.slicer-spec-row.is-checked .slicer-param-name,
+.slicer-spec-row.is-checked .slicer-val-pill {
+  opacity: 0.54;
+  text-decoration: line-through;
+}
+
+.slicer-spec-row.is-checked .slicer-param-loc,
+.slicer-spec-row.is-checked .slicer-param-reason {
+  opacity: 0.48;
+}
+
+.slicer-checklist-header {
+  padding: 6.5px 10px;
+  background: color-mix(in srgb, var(--ag-fg) 4.5%, transparent);
+  border-bottom: 1px solid var(--ag-border);
+  font-family: var(--ag-mono);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--ag-fg-2);
+}
+
+.slicer-checklist-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.slicer-check-item {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border: none;
+  border-bottom: 1px solid var(--ag-border);
+  background: transparent;
+  color: var(--ag-fg);
+  font-family: var(--ag-font);
+  font-size: var(--fs-base);
+  line-height: 1.46;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.slicer-check-item:last-child {
+  border-bottom: none;
+}
+
+.slicer-check-item:hover {
+  background: var(--ag-hover);
+}
+
+.slicer-check-item.is-checked .slicer-check-text {
+  opacity: 0.52;
+  text-decoration: line-through;
 }
 
 /* Right Per-Object Filament Panel */

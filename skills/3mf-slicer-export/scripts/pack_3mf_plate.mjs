@@ -8,6 +8,7 @@ import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  buildSlicerSetup,
   estimatePartFilament,
   MATERIAL_DB,
   PRINTER_PRESETS,
@@ -17,6 +18,7 @@ import {
 } from '../../3d-printing-project/scripts/pack_3mf_plate.mjs';
 
 export {
+  buildSlicerSetup,
   estimatePartFilament,
   MATERIAL_DB,
   PRINTER_PRESETS,

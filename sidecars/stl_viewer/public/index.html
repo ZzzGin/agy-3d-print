@@ -120,14 +120,19 @@
         </div>
       </div>
 
-      <!-- Top-Left Plate Summary, Multi-Plate Switcher, Filament Estimator & Slicer Handoff -->
-      <section id="plate-summary-card" class="plate-summary-card hidden" aria-label="Build plate summary">
+      <!-- Top-Left Plate Summary, Multi-Plate Switcher, Filament Estimator, Slicer Handoff & Slicer Checklist -->
+      <section id="plate-summary-card" class="plate-summary-card hidden" aria-label="Build plate summary and slicer checklist">
         <div class="plate-card-top">
           <div class="plate-printer-meta">
-            <span id="plate-kicker" class="plate-kicker">READY FOR SLICER</span>
+            <span id="plate-kicker" class="plate-kicker">BUILD PLATE &amp; SLICER GUIDE</span>
             <h3 id="plate-printer-title" class="plate-printer-title">Bambu Lab P1S · 256 × 256 mm</h3>
           </div>
-          <button id="btn-plate-reconfig" class="capsule-action" type="button" title="Change printer, material, or notes">Configure</button>
+          <button id="btn-plate-reconfig" class="plate-icon-btn" type="button" title="Configure printer, filament, or notes" aria-label="Configure printer and filament">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"/>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+            </svg>
+          </button>
         </div>
 
         <div id="plate-switcher" class="plate-switcher hidden" role="tablist" aria-label="Build plates"></div>
@@ -170,6 +175,23 @@
             </svg>
             <span id="btn-download-3mf-label">.3mf</span>
           </button>
+        </div>
+
+        <div id="plate-slicer-guide" class="plate-slicer-guide">
+          <div class="slicer-guide-header">
+            <button id="btn-toggle-slicer-guide" class="slicer-guide-toggle" type="button" aria-expanded="true">
+              <svg class="slicer-guide-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+              </svg>
+              <span id="slicer-guide-title" class="slicer-guide-title">Slicer Settings &amp; Checklist</span>
+              <span id="slicer-guide-progress" class="slicer-guide-progress">0/0</span>
+              <svg class="slicer-guide-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9"/>
+              </svg>
+            </button>
+            <button id="btn-reset-slicer-checks" class="slicer-reset-btn hidden" type="button" title="Reset checkmarks">Reset</button>
+          </div>
+          <div id="plate-slicer-guide-body" class="slicer-guide-body"></div>
         </div>
       </section>
 

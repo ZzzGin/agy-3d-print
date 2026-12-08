@@ -77,36 +77,93 @@ the target **Filament Material** (`0.4 mm` nozzle baseline):
 
 ---
 
-## Step 3: Execute Pure Geometry Build-Plate Placement (`运行纯几何基础摆盘`)
+## Step 3: Execute Pure Geometry Build-Plate Placement & Embed Print-Plate Table/Checklist (`运行纯几何摆盘并写入面板清单`)
 
 1. If the user approved a CAD tolerance update in Step 2, update `model.mjs`,
    re-export `3d-output/stl/*.stl`, and verify with `verify_stl_project.mjs` first.
-2. Run [scripts/pack_3mf_plate.mjs](scripts/pack_3mf_plate.mjs) to arrange all
-   printable parts (COTS hardware STLs `cots_*.stl` or `printable: false` are
-   excluded automatically):
+2. Author a `<scratch-dir>/plate_spec.json` containing both placement options AND a
+   project-tailored **`slicerSetup`** object (`sections` settings table + `previewChecks`
+   checklist, written in the user's language!), then run
+   [scripts/pack_3mf_plate.mjs](scripts/pack_3mf_plate.mjs) (COTS hardware STLs
+   `cots_*.stl` or `printable: false` are excluded automatically, and `slicerSetup`
+   is stored inside `Metadata/antigravity_plates.json`—ignored by desktop slicers so
+   `3D/3dmodel.model` stays 100% pure geometry-only, while rendering as an interactive
+   checkable **Table + Checklist** inside the **Print Plate** viewer tab!):
 
 ```bash
 node <skill-dir>/scripts/pack_3mf_plate.mjs <project-root>/3d-output \
-  --printer "Bambu Lab P1S" \
-  --material PETG \
-  --orient auto
+  --spec <scratch-dir>/plate_spec.json
 ```
 
-Or pass `--spec <scratch-dir>/plate_spec.json` when custom part copy counts
-(`qty`), multi-material plate grouping, or explicit `(x, y, rotZ)` coordinates
-are needed:
+Example `plate_spec.json` (pass custom `qty`, multi-material `parts`, or `slicerSetup`
+tailored to the project's actual geometry, printer, and filament; if run via CLI flags
+`--printer "..." --material ... --orient auto` without `--spec`, `pack_3mf_plate.mjs`
+auto-synthesizes a smart baseline `slicerSetup`):
 
 ```json
 {
-  "printer": "Bambu Lab A1 mini",
-  "bed": [180, 180, 180],
+  "printer": "Bambu Lab X1 Carbon",
   "orient": "auto",
-  "material": "PETG",
-  "notes": "2x locking pins, Y-axis bed-slinger alignment",
+  "material": "ABS",
+  "infill": 25,
+  "infillPattern": "gyroid",
+  "walls": 4,
   "parts": {
-    "01_clamp_frame.stl": { "qty": 1, "material": "PETG" },
-    "02_keeper_jaw.stl": { "qty": 1, "material": "PETG" },
-    "03_locking_pin.stl": { "qty": 2, "material": "PETG" }
+    "01_clamp_frame.stl": { "qty": 1, "material": "ABS" },
+    "02_keeper_jaw.stl": { "qty": 1, "material": "ABS" }
+  },
+  "slicerSetup": {
+    "title": "切片参数表 & 终检清单",
+    "checklistTitle": "切片预览 30 秒终检 Checklist",
+    "sections": [
+      {
+        "id": "process",
+        "title": "1. 全局工艺 · Global Process",
+        "rows": [
+          {
+            "location": "Quality → Precision",
+            "setting": "X-Y hole / contour comp.",
+            "value": "0.0 / 0.0 mm",
+            "reason": "CAD 已内置实测 ABS 公差，禁止叠加正孔补偿以防紧配槽变松"
+          },
+          {
+            "location": "Quality → Walls & surfaces",
+            "setting": "Avoid crossing walls",
+            "value": "Enabled (detour 200)",
+            "reason": "防喷嘴横穿导轨槽与内孔拉丝"
+          }
+        ]
+      },
+      {
+        "id": "filament",
+        "title": "2. 耗材与机器 · Filament & Printer",
+        "rows": [
+          {
+            "location": "Filament → Cooling",
+            "setting": "Auxiliary part cooling fan",
+            "value": "0% (热床 100–105°C)",
+            "reason": "防单侧直吹导致长条 ABS 急冷翘边或层裂"
+          }
+        ]
+      },
+      {
+        "id": "modifiers",
+        "title": "3. 局部对象与修改器 · Objects & Modifiers",
+        "rows": [
+          {
+            "location": "Objects → 圆形旋钮件",
+            "setting": "Top / Bottom pattern",
+            "value": "Concentric · 35% 填充",
+            "reason": "同心圆走线贴合齿圈并加固螺母止推壁"
+          }
+        ]
+      }
+    ],
+    "previewChecks": [
+      "Speed 色彩视图：确认外壁从底到顶颜色均匀，无横条骤降带",
+      "第 1 层走向：确认圆形底面由外圈向内收（若从圆心悬空起印，微调首层线宽 ±0.04 mm 重切）",
+      "顶面麻点检查：放大锐角顶面，微调 Top surface 线宽（0.36–0.38 ±0.02 mm）消除孤立单点挤出颗粒"
+    ]
   }
 }
 ```
@@ -122,7 +179,7 @@ are needed:
 
 ---
 
-## Step 4: Output Tailored Manual Slicer Checklist (With Reasons) & Viewer Pill
+## Step 4: Output Tailored Manual Slicer Table + Checklist (With Reasons) & Viewer Pill
 
 After generating the geometry-only `.3mf`, consult
 [../fdm-slicer-optimization/SKILL.md](../fdm-slicer-optimization/SKILL.md) and
@@ -135,42 +192,23 @@ reply concisely with:
      remind the user to open each `plate_K.3mf` individually—or click **Open
      Plate K in Slicer** in the viewer—and choose *"Load geometry only"* if
      prompted by Bambu Studio).
-2. **Manual Slicer Settings Checklist (`手动切片设定建议清单 — 按需输入及原因`)**:
-   Analyze the actual parts, material, and printer, and list **only the relevant**
-   manual settings grouped cleanly by UI section, **explaining the reason (`原因`)
-   for every item**:
-   - **Global Process (`全局工艺 — Quality / Strength / Speed / Others`)**:
-     - Recommended `Wall loops`, `Top/Bottom shell layers`, `Sparse infill % + pattern`
-       (or Mode B Lean Shell if batch-printing cups/shells);
-     - **`First layer speed → 30 mm/s`** (+ `+0.1 mm` `Elephant foot compensation`
-       if adding squish; or nudging `First layer line width` if concentric circular
-       bottoms try to start center-out instead of outside-in);
-     - **`Avoid crossing walls → Enabled (Max detour 200)`** if parts have inner
-       bores/cavities, and **`Concentric`** surface pattern if parts are circular;
-     - **Outer-wall speed equalization**: uncheck **`Slow down for overhangs`**
-       globally (especially on Matte/Silk/dark filaments to prevent gloss banding);
-     - **Anti-warping Brim / Mouse Ears** (if high-shrinkage `ABS/ASA/PC/PA` or
-       slender fins/corners): state exact slicer UI steps—e.g., in Bambu Studio set
-       `Brim type = Painted` + click toolbar **`Brim Ears`** (`Brim-object gap = 0.0 mm`
-       for ABS/ASA); in OrcaSlicer select `Brim type = Mouse ear`.
-   - **Filament & Printer (`耗材与机器设置`)**:
-     - Uncheck `Cooling → Slow printing down for better layer cooling` for uniform
-       wall gloss (unless printing tiny `< 10 mm` spires); set `Extruder → Z hop when retracted = 0 mm`
-       on rigid parts to cut stringing and print time; plus material/hardware notes
-       (e.g., `Aux Fan = 0%` + shrinkage `%` for `ABS/ASA`, external spool + `<= 3.5 mm³/s`
-       for soft `TPU`, hardened nozzle for `-CF`).
-   - **Per-Object / Shape Modifiers (`局部对象或几何修改器 — 按需添加`)**:
-     - Call out specific high-stress parts (e.g., pins/clamps needing `4–5 walls, 40% infill`),
-       floating internal cavities needing a **`Rectilinear` Cylinder support-pillar
-       modifier + local `Slow down for overhangs = ON`** (instead of fragile
-       `Lightning infill`), or curved internal overhangs needing a Sphere modifier
-       (reminding the user that **the bottom-most modifier in the Object List has
-       highest priority**).
-   - **Slice Preview 30-Second Check (`切片预览终检`)**:
-     - Check `Speed` color view for uniform outer-wall speed; zoom into visible top
-       surfaces and nudge `Top surface line width` (`0.35–0.38 mm ± 0.02 mm`) if
-       needed to turn scratchy **single-dot extrusions** into tiny triangles; rotate
-       `1°–3°` around Z if circular seams scatter.
+2. **Manual Slicer Settings Table + Checklist (`手动切片参数表 + 勾选清单`)**:
+   Format the recommended manual settings in chat as **Markdown Checkable Tables**
+   (`| 勾选 (- [ ]) | 切片器路径 | 参数名称 | 推荐设定 | 为什么这么设 |`) followed by a
+   **`- [ ]` Preview Final Checklist**—matching the interactive checklist embedded
+   in the **Print Plate** viewer tab:
+   - **Table 1 — Global Process (`全局工艺 — Quality / Strength / Speed / Others`)**:
+     - `Layer height`, **`X-Y hole / contour compensation → 0.0 / 0.0 mm`** (no double-dipping!), `Wall loops / Top / Bottom shells`, `Sparse infill % + pattern` (or Mode B Lean Shell if batch-printing cups/shells);
+     - **`First layer speed → 30 mm/s`** (+ `+0.1 mm` `Elephant foot compensation` if adding squish);
+     - **`Avoid crossing walls → Enabled (Max detour 200)`** if parts have inner bores/cavities;
+     - **Outer-wall speed equalization**: uncheck **`Slow down for overhangs`** globally;
+     - **Anti-warping Brim / Mouse Ears** (if high-shrinkage `ABS/ASA/PC/PA` or slender fins/corners): state exact slicer UI steps—e.g., Bambu Studio `Brim type = Painted` + toolbar **`Brim Ears`** (`0.0 mm` gap for ABS/ASA); OrcaSlicer `Brim type = Mouse ear`.
+   - **Table 2 — Filament & Printer (`耗材与机器设置`)**:
+     - Uncheck `Cooling → Slow printing down for better layer cooling` for uniform wall gloss (unless printing tiny `< 10 mm` spires); set `Extruder → Z hop when retracted = 0 mm` on rigid parts; plus material/hardware rows (`Aux Fan = 0%` + shrinkage `%` for `ABS/ASA`, external spool + `<= 3.5 mm³/s` for soft `TPU`, hardened nozzle for `-CF`).
+   - **Table 3 — Objects & Shape Modifiers (`局部对象与几何修改器 — 按需添加`)**:
+     - Reusable parts check (if iterating), `Concentric` pattern on circular knobs/wheels/gears, high-stress part reinforcement (`4–5 walls, 35–50% infill`), or `Rectilinear` Cylinder support-pillar + local `Slow down for overhangs = ON` modifiers (noting that **the bottom-most modifier in the Object List has highest priority**).
+   - **Checklist 4 — Slice Preview 30-Second Final Check (`- [ ]` items)**:
+     - `- [ ]` `Speed` color view uniformity; `- [ ]` Layer 1 circular outside-in direction (`Initial layer line width ±0.04 mm`); `- [ ]` `Top surface line width` (`0.36–0.38 ±0.02 mm`) single-dot extrusion cleanup; `- [ ]` `1°–3°` Z-rotation seam alignment & `±0.3 mm` modifier boundary check.
 3. **Clickable Print Plate Pill**:
    ```markdown
    [Open Print Plate](sidecar://antigravity-3d-print/stl_viewer/?project=/absolute/path/to/<project-root>/3d-output&tab=plate)

@@ -274,14 +274,14 @@ card or directly in chat), **read and follow the `3mf-slicer-export` skill**
    `ABS/ASA` shrinkage, `TPU` negative interference, `PA-CF` zero-flex fit, `0.6 mm`
    nozzle offset). **Confirm with the user first ONLY if CAD geometry needs
    modifying**—do not block on slicer settings!
-3. **Pure Geometry `.3mf` Placement + Manual Slicer Checklist**: Run
-   [scripts/pack_3mf_plate.mjs](scripts/pack_3mf_plate.mjs) to write pure
-   geometry-only build-plate placement (`project.3mf`, plus individual
-   `plate_1.3mf .. plate_N.3mf` files when spanning multiple plates so no object
-   ever spills outside the bed in any slicer—zero brand-specific slicer config
-   XMLs!), output a **tailored Manual Slicer Settings Checklist with reasons**
-   (walls/infill/modifiers, speed equalization, `30 mm/s` first layer, anti-warp
-   brim ears, and top-surface single-dot check), and surface
+3. **Pure Geometry `.3mf` Placement + Embedded & Chat Slicer Table/Checklist**: Run
+   [scripts/pack_3mf_plate.mjs](scripts/pack_3mf_plate.mjs) (passing `slicerSetup` in
+   `--spec <scratch-dir>/plate_spec.json` so the interactive **Slicer Settings & Checklist**
+   table renders inside the **Print Plate** tab!) to write pure geometry-only
+   build-plate placement (`project.3mf`, plus individual `plate_1.3mf .. plate_N.3mf`
+   files when spanning multiple plates so no object ever spills outside the bed in
+   any slicer—zero brand-specific slicer config XMLs!), output the matching
+   **Manual Slicer Settings Table + Checklist (`- [ ]`) with reasons** in chat, and surface
    `[Open Print Plate](sidecar://antigravity-3d-print/stl_viewer/?project=/absolute/path/to/<project-root>/3d-output&tab=plate)`.
 
 ---

@@ -563,10 +563,342 @@ function applyPreferencesToUi(prefs, { overwriteSetupInputs = true } = {}) {
       $('plate-items-panel').classList.toggle('collapsed', v.plateItemsCollapsed);
       $('btn-toggle-plate-items').setAttribute('aria-expanded', String(!v.plateItemsCollapsed));
     }
+    if (typeof v.slicerGuideCollapsed === 'boolean') {
+      $('plate-slicer-guide')?.classList.toggle('collapsed', v.slicerGuideCollapsed);
+      $('btn-toggle-slicer-guide')?.setAttribute('aria-expanded', String(!v.slicerGuideCollapsed));
+    }
     if (typeof v.walkthroughAutoCam === 'boolean') {
       state.preferredAutoCam = v.walkthroughAutoCam;
     }
   }
+}
+
+function getSlicerChecklistStorageKey(mf) {
+  const proj = state.projectDir || state.projectName || 'local';
+  const pr = mf?.printer?.name || 'printer';
+  const mat = mf?.defaults?.material || 'mat';
+  return `ag_slicer_chk:${proj}:${pr}:${mat}`;
+}
+
+function loadSlicerCheckedSet(mf) {
+  try {
+    const raw = localStorage.getItem(getSlicerChecklistStorageKey(mf));
+    if (raw) {
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr)) return new Set(arr.map(String));
+    }
+  } catch {}
+  return new Set();
+}
+
+function saveSlicerCheckedSet(mf, checkedSet) {
+  try {
+    localStorage.setItem(getSlicerChecklistStorageKey(mf), JSON.stringify([...checkedSet]));
+  } catch {}
+}
+
+function buildFallbackSlicerSetup(mf) {
+  const d = mf?.defaults || {};
+  const mat = d.material || 'PLA';
+  const walls = d.wallLoops ?? 3;
+  const infill = d.infillPct ?? 20;
+  const pattern = d.infillPattern || 'gyroid';
+  const lh = Number(d.layerHeightMm || 0.2).toFixed(2);
+  const isHighTemp = /abs|asa|pc|pa/i.test(mat);
+  const rows = [
+    {
+      id: 'fb_layer',
+      location: 'Quality → Layer height',
+      setting: 'Layer height / Initial',
+      value: `${lh} / ${lh} mm`,
+      reason: 'Aligns horizontal mating steps and internal bridges to exact layer multiples.',
+    },
+    {
+      id: 'fb_xy',
+      location: 'Quality → Precision',
+      setting: 'X-Y hole / contour comp.',
+      value: '0.0 / 0.0 mm',
+      reason: 'Avoid double-expanding CAD-calibrated bores and fastener sockets.',
+    },
+    {
+      id: 'fb_avoid',
+      location: 'Quality → Walls & surfaces',
+      setting: 'Avoid crossing walls',
+      value: 'Enabled (200)',
+      reason: 'Prevents nozzle travel from dragging ooze across internal slots and bores.',
+    },
+    {
+      id: 'fb_shells',
+      location: 'Strength → Walls / Infill',
+      setting: 'Walls & Sparse infill',
+      value: `${walls} walls · ${infill}% ${pattern}`,
+      reason: 'Structural shell stiffness with low directional shrinkage stress.',
+    },
+    {
+      id: 'fb_fl',
+      location: 'Speed → Initial layer',
+      setting: 'First layer speed',
+      value: '30 mm/s',
+      reason: 'Maximizes PEI first-layer wet-out to prevent corner peel.',
+    },
+    {
+      id: 'fb_ovh',
+      location: 'Speed → Overhang speed',
+      setting: 'Slow down for overhangs',
+      value: 'Unchecked (OFF)',
+      reason: 'Keeps outer-wall speed uniform to prevent gloss/matte horizontal banding.',
+    },
+  ];
+  if (isHighTemp) {
+    rows.push({
+      id: 'fb_ears',
+      location: 'Others → Bed adhesion',
+      setting: 'Brim / Mouse ears',
+      value: 'Brim Ears · 0.0 mm gap',
+      reason: `Anchors ${mat} outer corners without wrapping precision edges in full brim.`,
+    });
+  }
+
+  const filRows = [];
+  if (d.nozzleTemp || d.bedTemp) {
+    filRows.push({
+      id: 'fb_temp',
+      location: 'Filament → Temperatures',
+      setting: 'Nozzle / Bed temp',
+      value: `${d.nozzleTemp || 220}°C / ${d.bedTemp || 60}°C`,
+      reason: isHighTemp ? 'Pre-soak enclosed chamber ~10 min before starting.' : `Target thermal profile for ${mat}.`,
+    });
+  }
+  if (isHighTemp) {
+    filRows.push({
+      id: 'fb_aux',
+      location: 'Filament → Cooling',
+      setting: 'Aux part cooling fan',
+      value: '0% (OFF)',
+      reason: 'Prevents uneven side draft warping and layer splitting.',
+    });
+  }
+  filRows.push(
+    {
+      id: 'fb_cool',
+      location: 'Filament → Cooling',
+      setting: 'Slow down for layer cooling',
+      value: 'Unchecked (OFF)',
+      reason: 'Locks constant outer-wall flow and uniform surface sheen.',
+    },
+    {
+      id: 'fb_zhop',
+      location: 'Printer → Extruder',
+      setting: 'Z hop when retracted',
+      value: '0 mm',
+      reason: 'Eliminates circular Z-hop dwell wisps on rigid parts.',
+    },
+  );
+
+  return {
+    title: 'Slicer Settings & Checklist',
+    sections: [
+      { id: 'process', title: 'Global Process', rows },
+      { id: 'filament', title: 'Filament & Printer', rows: filRows },
+    ],
+    previewChecks: [
+      { id: 'chk_speed', label: 'Speed view: verify uniform outer-wall speed with no horizontal slowdown bands.' },
+      { id: 'chk_l1', label: 'Layer 1 path: verify circular bases start outside-in (nudge Initial layer width ±0.04 mm if center-out).' },
+      { id: 'chk_dots', label: 'Top surfaces: nudge Top surface line width ±0.02 mm if isolated single-dot extrusions appear.' },
+    ],
+  };
+}
+
+function createCheckmarkBoxEl() {
+  const box = document.createElement('span');
+  box.className = 'slicer-chk-box';
+  box.setAttribute('aria-hidden', 'true');
+  box.innerHTML = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+  return box;
+}
+
+function renderPlateSlicerGuide(mf) {
+  const guideWrap = $('plate-slicer-guide');
+  const bodyEl = $('plate-slicer-guide-body');
+  const titleEl = $('slicer-guide-title');
+  const progEl = $('slicer-guide-progress');
+  const resetBtn = $('btn-reset-slicer-checks');
+  if (!guideWrap || !bodyEl) return;
+
+  const setup = (mf?.slicerSetup && Array.isArray(mf.slicerSetup.sections) && mf.slicerSetup.sections.length > 0)
+    ? mf.slicerSetup
+    : buildFallbackSlicerSetup(mf);
+
+  if (titleEl) {
+    titleEl.textContent = setup.title || 'Slicer Settings & Checklist';
+  }
+
+  const checkedSet = loadSlicerCheckedSet(mf);
+  const allItemIds = [];
+  for (const sec of setup.sections || []) {
+    for (const r of sec.rows || []) {
+      allItemIds.push(`row:${sec.id || sec.title}:${r.id || r.setting}`);
+    }
+  }
+  for (const chk of setup.previewChecks || []) {
+    const cid = typeof chk === 'string' ? chk : (chk.id || chk.label);
+    allItemIds.push(`chk:${cid}`);
+  }
+
+  const updateProgressUi = () => {
+    const doneCount = allItemIds.filter((k) => checkedSet.has(k)).length;
+    const totalCount = allItemIds.length;
+    if (progEl) {
+      progEl.textContent = `${doneCount}/${totalCount}`;
+      progEl.classList.toggle('done', totalCount > 0 && doneCount === totalCount);
+    }
+    if (resetBtn) {
+      resetBtn.classList.toggle('hidden', doneCount === 0);
+    }
+  };
+
+  bodyEl.textContent = '';
+
+  const hasCjk = /[\u4e00-\u9fff]/.test(JSON.stringify(setup));
+  const valHeaderLabel = hasCjk ? '推荐设定' : 'Setting';
+  const checklistHeaderLabel = setup.checklistTitle || (hasCjk ? '切片预览 30 秒终检 Checklist' : 'Preview Final Checklist');
+
+  for (const sec of setup.sections || []) {
+    if (!sec.rows?.length) continue;
+    const card = document.createElement('div');
+    card.className = 'slicer-section-card';
+
+    const table = document.createElement('table');
+    table.className = 'slicer-spec-table';
+
+    const thead = document.createElement('thead');
+    const htr = document.createElement('tr');
+    const thParam = document.createElement('th');
+    thParam.textContent = sec.title;
+    const thVal = document.createElement('th');
+    thVal.className = 'col-val';
+    thVal.textContent = valHeaderLabel;
+    htr.append(thParam, thVal);
+    thead.appendChild(htr);
+    table.appendChild(thead);
+
+    const tbody = document.createElement('tbody');
+    for (const r of sec.rows) {
+      const itemKey = `row:${sec.id || sec.title}:${r.id || r.setting}`;
+      const tr = document.createElement('tr');
+      tr.className = 'slicer-spec-row' + (checkedSet.has(itemKey) ? ' is-checked' : '');
+      tr.tabIndex = 0;
+      tr.setAttribute('role', 'checkbox');
+      tr.setAttribute('aria-checked', String(checkedSet.has(itemKey)));
+
+      const tdLeft = document.createElement('td');
+      const headWrap = document.createElement('div');
+      headWrap.className = 'slicer-param-head';
+      const chkBox = createCheckmarkBoxEl();
+      const stack = document.createElement('div');
+      stack.className = 'slicer-param-stack';
+
+      const nameEl = document.createElement('span');
+      nameEl.className = 'slicer-param-name';
+      nameEl.textContent = r.setting || '';
+      stack.appendChild(nameEl);
+
+      if (r.location) {
+        const locEl = document.createElement('span');
+        locEl.className = 'slicer-param-loc';
+        locEl.textContent = r.location;
+        stack.appendChild(locEl);
+      }
+      if (r.reason) {
+        const whyEl = document.createElement('span');
+        whyEl.className = 'slicer-param-reason';
+        whyEl.textContent = r.reason;
+        stack.appendChild(whyEl);
+      }
+
+      headWrap.append(chkBox, stack);
+      tdLeft.appendChild(headWrap);
+
+      const tdVal = document.createElement('td');
+      tdVal.className = 'cell-val';
+      const valPill = document.createElement('span');
+      valPill.className = 'slicer-val-pill';
+      valPill.textContent = r.value || '';
+      tdVal.appendChild(valPill);
+
+      const toggleRow = () => {
+        const next = !checkedSet.has(itemKey);
+        if (next) checkedSet.add(itemKey);
+        else checkedSet.delete(itemKey);
+        tr.classList.toggle('is-checked', next);
+        tr.setAttribute('aria-checked', String(next));
+        saveSlicerCheckedSet(mf, checkedSet);
+        updateProgressUi();
+      };
+      tr.addEventListener('click', toggleRow);
+      tr.addEventListener('keydown', (e) => {
+        if (e.key === ' ' || e.key === 'Enter') {
+          e.preventDefault();
+          toggleRow();
+        }
+      });
+
+      tr.append(tdLeft, tdVal);
+      tbody.appendChild(tr);
+    }
+
+    table.appendChild(tbody);
+    card.appendChild(table);
+    bodyEl.appendChild(card);
+  }
+
+  if (Array.isArray(setup.previewChecks) && setup.previewChecks.length > 0) {
+    const chkCard = document.createElement('div');
+    chkCard.className = 'slicer-section-card';
+
+    const hdr = document.createElement('div');
+    hdr.className = 'slicer-checklist-header';
+    hdr.textContent = checklistHeaderLabel;
+    chkCard.appendChild(hdr);
+
+    const list = document.createElement('div');
+    list.className = 'slicer-checklist-list';
+
+    for (const rawChk of setup.previewChecks) {
+      const label = typeof rawChk === 'string' ? rawChk : (rawChk.label || rawChk.text || '');
+      if (!label) continue;
+      const cid = typeof rawChk === 'string' ? rawChk : (rawChk.id || label);
+      const itemKey = `chk:${cid}`;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'slicer-check-item' + (checkedSet.has(itemKey) ? ' is-checked' : '');
+      btn.setAttribute('role', 'checkbox');
+      btn.setAttribute('aria-checked', String(checkedSet.has(itemKey)));
+
+      const chkBox = createCheckmarkBoxEl();
+      const txt = document.createElement('span');
+      txt.className = 'slicer-check-text';
+      txt.textContent = label;
+
+      btn.append(chkBox, txt);
+      btn.addEventListener('click', () => {
+        const next = !checkedSet.has(itemKey);
+        if (next) checkedSet.add(itemKey);
+        else checkedSet.delete(itemKey);
+        btn.classList.toggle('is-checked', next);
+        btn.setAttribute('aria-checked', String(next));
+        saveSlicerCheckedSet(mf, checkedSet);
+        updateProgressUi();
+      });
+      list.appendChild(btn);
+    }
+
+    chkCard.appendChild(list);
+    bodyEl.appendChild(chkCard);
+  }
+
+  updateProgressUi();
 }
 
 function renderPlateViewUi() {
@@ -591,7 +923,7 @@ function renderPlateViewUi() {
   const pr = mf.printer || {};
   const kickerEl = $('plate-kicker');
   if (kickerEl) {
-    kickerEl.textContent = 'GEOMETRY-ONLY · MANUAL SLICER SETUP';
+    kickerEl.textContent = 'BUILD PLATE & SLICER GUIDE';
   }
   $('plate-printer-title').textContent = `${pr.name || 'Printer'} · ${pr.bedW || 256} × ${pr.bedD || 256} mm`;
 
@@ -711,6 +1043,8 @@ function renderPlateViewUi() {
     row.addEventListener('click', () => plateStage.highlightInstance(it.instanceId));
     itemList.appendChild(row);
   }
+
+  renderPlateSlicerGuide(mf);
 }
 
 async function load3mfFromServer(projectDir, sig, { preserveCamera = false } = {}) {
@@ -804,8 +1138,8 @@ async function requestAgentGenerate3mf() {
     '',
     'Follow the `3mf-slicer-export` + `fdm-slicer-optimization` workflow:',
     `1. Query and verify the exact hardware specs for **${printer}** (printable build volume \`W × D × H\`, CoreXY vs. bed-slinger Y-axis orientation, chamber/bed-temp limits, and physical keep-out zones).`,
-    `2. Check whether **${defaultMat}**${notes ? ' (and my notes above)' : ''} requires any CAD model / assembly clearance update in \`model.mjs\` — **confirm with me first ONLY if CAD geometry needs modifying** (do not inject brand-specific slicer settings into \`.3mf\`).`,
-    `3. Arrange the printable models cleanly onto \`${outDir}/project.3mf\` (plus individual \`plate_1.3mf .. plate_N.3mf\` files if spanning multiple plates so every plate opens 100% inside the bed) via \`pack_3mf_plate.mjs\`, and give me a **tailored Manual Slicer Settings Checklist with clear reasons** for what to set manually in my slicer.`,
+    `2. Check whether **${defaultMat}**${notes ? ' (and my notes above)' : ''} requires any CAD model / assembly clearance update in \`model.mjs\` — **confirm with me first ONLY if CAD geometry needs modifying** (do not inject brand-specific slicer settings XMLs into \`.3mf\`).`,
+    `3. Arrange the printable models cleanly onto \`${outDir}/project.3mf\` (plus individual \`plate_1.3mf .. plate_N.3mf\` files if spanning multiple plates so every plate opens 100% inside the bed) via \`pack_3mf_plate.mjs --spec ...\`, embedding a tailored \`slicerSetup\` (\`sections\` settings table + \`previewChecks\` checklist) so it renders directly in the **Print Plate** tab, and output the matching **Table + Checklist** with clear reasons in chat.`,
   );
   const prompt = promptLines.join('\n');
 
@@ -1615,6 +1949,25 @@ $('btn-toggle-plate-items').addEventListener('click', () => {
   $('btn-toggle-plate-items').setAttribute('aria-expanded', String(!collapsed));
   saveUserPreferences({ viewer: { plateItemsCollapsed: collapsed } });
 });
+
+$('btn-toggle-slicer-guide')?.addEventListener('click', () => {
+  const guideEl = $('plate-slicer-guide');
+  if (!guideEl) return;
+  const collapsed = guideEl.classList.toggle('collapsed');
+  $('btn-toggle-slicer-guide').setAttribute('aria-expanded', String(!collapsed));
+  saveUserPreferences({ viewer: { slicerGuideCollapsed: collapsed } });
+});
+
+$('btn-reset-slicer-checks')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (!state.plateManifest) return;
+  saveSlicerCheckedSet(state.plateManifest, new Set());
+  renderPlateSlicerGuide(state.plateManifest);
+});
+
+$('plate-slicer-guide-body')?.addEventListener('wheel', (e) => {
+  e.stopPropagation();
+}, { passive: true });
 
 // Print Plate Setup & Slicer Handoff Bindings
 $('inp-printer-name')?.addEventListener('input', () => {

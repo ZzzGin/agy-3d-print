@@ -127,13 +127,15 @@ Recommend these final Slice Preview checks before hitting Print:
 
 ---
 
-## Output Format When Advising the User
+## Output Format When Advising the User (Table + Checklist & Print-Plate Sync)
 
-Present recommendations as a clean, scannable **Manual Slicer Checklist** grouped by slicer UI location so the user can enter only what they need in 60 seconds:
+1. **In Chat — Checkable Markdown Tables + Final Preview Checklist**:
+   Present recommendations as **Markdown Tables with Checkboxes (`- [ ]`)** grouped by slicer UI location so the user can enter and tick off only what they need in 60 seconds:
+   - **1. Global Process Table (`全局工艺 — Quality / Strength / Speed / Others`)**
+   - **2. Filament & Printer Table (`耗材与机器 — Cooling / Extruder`)** *(only if speed equalization, thermal enclosure, or Z-hop applies)*
+   - **3. Objects & Shape Modifiers Table (`局部对象与几何修改器 — 按优先级从上到下排序`)** *(only for parts that genuinely benefit)*
+   - **4. Slice Preview Final Checklist (`- [ ]` items — `Speed` 视图 / 首层走向 / 顶面单点颗粒 / Z 缝)**
 
-1. **Global Process (`全局工艺 — Quality / Strength / Speed / Others`)**
-2. **Filament & Printer (`耗材与机器 — Cooling / Extruder`)** *(only if speed equalization or Z-hop applies)*
-3. **Per-Object / Shape Modifiers (`局部对象与几何修改器 — 按优先级从上到下排序`)** *(only for parts that genuinely benefit)*
-4. **Slice Preview Final Check (`切片预览 30 秒终检 — Speed 视图 / 首层走向 / 顶面麻点 / Z 缝`)**
-
-Every bullet MUST state: **`[UI Tab] Setting Name (中文名) → Recommended Value`** followed by a concise **1-sentence reason (`原因`)** tied to this specific model or material.
+   Use columns: **`| Check (- [ ]) | Slicer Path | Setting Name | Recommended Value | Why (1-sentence reason) |`**.
+2. **In `Print Plate` Viewer Tab — Sync `slicerSetup` via `pack_3mf_plate.mjs --spec`**:
+   Whenever generating or updating `project.3mf`, also embed the exact same tailored `sections` (`rows: [{ location, setting, value, reason }]`) and `previewChecks` inside `spec.slicerSetup` when calling `pack_3mf_plate.mjs --spec <scratch>/plate_spec.json` so the interactive **Slicer Settings & Checklist** table inside the **Print Plate** tab (`BUILD PLATE & SLICER GUIDE` card) stays 100% synchronized with your advice!

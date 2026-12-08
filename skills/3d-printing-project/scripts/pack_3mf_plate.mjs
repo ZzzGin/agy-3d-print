@@ -793,6 +793,294 @@ function buildHardwareAndMaterialAdvisories(printerProfile, partRecords, yAligne
   return advisories;
 }
 
+/**
+ * Synthesizes a structured Slicer Settings Table & Preview Checklist (`slicerSetup`)
+ * embedded into `Metadata/antigravity_plates.json` for the Print Plate viewer tab
+ * (ignored by desktop slicers, keeping the `.3mf` 100% pure geometry-only).
+ * Agents can pass `spec.slicerSetup` (`{ sections, previewChecks }`) in `--spec` to
+ * supply project-tailored / localized rows and checklist items.
+ */
+export function buildSlicerSetup(printerProfile, matInfo, partRecords, opts = {}) {
+  const {
+    layerHeightMm = 0.2,
+    nozzleMm = 0.4,
+    defaultWalls = 3,
+    defaultInfill = 20,
+    defaultInfillPattern = 'gyroid',
+    customSetup = null,
+  } = opts;
+
+  // Normalize agent-provided custom setup if supplied in `--spec`
+  if (customSetup && typeof customSetup === 'object') {
+    const normSections = Array.isArray(customSetup.sections)
+      ? customSetup.sections
+        .filter((sec) => sec && Array.isArray(sec.rows) && sec.rows.length > 0)
+        .map((sec, sIdx) => ({
+          id: String(sec.id || `sec_${sIdx + 1}`),
+          title: String(sec.title || `Section ${sIdx + 1}`),
+          rows: sec.rows
+            .filter((r) => r && (r.setting || r.name))
+            .map((r, rIdx) => ({
+              id: String(r.id || `s${sIdx + 1}_r${rIdx + 1}`),
+              location: String(r.location || r.path || ''),
+              setting: String(r.setting || r.name || ''),
+              value: String(r.value ?? ''),
+              reason: String(r.reason || r.why || ''),
+            })),
+        }))
+      : null;
+
+    const normChecks = Array.isArray(customSetup.previewChecks)
+      ? customSetup.previewChecks
+        .map((c, cIdx) => {
+          if (typeof c === 'string') return { id: `chk_${cIdx + 1}`, label: c };
+          if (c && typeof c === 'object' && (c.label || c.text)) {
+            return { id: String(c.id || `chk_${cIdx + 1}`), label: String(c.label || c.text) };
+          }
+          return null;
+        })
+        .filter(Boolean)
+      : null;
+
+    if (normSections?.length || normChecks?.length) {
+      const fallback = buildSlicerSetup(printerProfile, matInfo, partRecords, {
+        ...opts,
+        customSetup: null,
+      });
+      return {
+        title: String(customSetup.title || fallback.title),
+        sections: normSections?.length ? normSections : fallback.sections,
+        previewChecks: normChecks?.length ? normChecks : fallback.previewChecks,
+      };
+    }
+  }
+
+  const activeParts = (partRecords || []).filter((p) => (p.qty ?? 1) > 0);
+  const maxSpanMm = activeParts.reduce(
+    (m, p) => Math.max(m, p.mesh?.sizeMm?.[0] || 0, p.mesh?.sizeMm?.[1] || 0),
+    0,
+  );
+  const maxSlenderRatio = activeParts.reduce((m, p) => {
+    const [w = 20, d = 20, h = 10] = p.mesh?.sizeMm || [];
+    return Math.max(m, h / Math.max(1, Math.min(w, d)));
+  }, 0);
+  const roundParts = activeParts.filter((p) => {
+    const [w = 0, d = 0] = p.mesh?.sizeMm || [];
+    const nearSquare = w > 6 && w <= 85 && Math.abs(w - d) <= Math.max(1.6, w * 0.08);
+    return nearSquare || /\b(knob|wheel|gear|ring|dial|pulley|cap|collar|spacer|roller)\b/i.test(p.fileName || p.label || '');
+  });
+
+  const isPrusa = printerProfile.brand === 'prusa';
+  const isBambu = printerProfile.brand === 'bambu';
+  const isHighShrink = matInfo.shrinkagePct >= 0.65 || matInfo.enclosureRequired;
+  const needsCornerEars = isHighShrink || maxSpanMm >= 80 || maxSlenderRatio >= 2.0 || !printerProfile.enclosed;
+
+  let brimVal = 'No brim';
+  let brimReason = 'Flat Z=0 contact with 45° bottom chamfer holds cleanly without brim deburring.';
+  if (needsCornerEars) {
+    const gapNote = isHighShrink ? ' · 0.0 mm gap' : '';
+    if (isBambu) {
+      brimVal = `Painted + Brim Ears${gapNote}`;
+    } else if (isPrusa) {
+      brimVal = isHighShrink ? 'Helper disks / 5 mm outer brim' : 'Helper disks on corners';
+    } else {
+      brimVal = `Mouse ear${gapNote}`;
+    }
+    brimReason = isHighShrink
+      ? `Anchors high-shrinkage ${matInfo.label} corners (0.0 mm gap prevents pull-off) without wrapping precision edges in full brim.`
+      : 'Anchors long/slender corners against peel without tedious full-perimeter brim removal.';
+  }
+
+  const topLayers = Math.max(4, defaultWalls + 1);
+  const btmLayers = Math.max(3, defaultWalls);
+  const topWidthMm = Number((nozzleMm * 0.92).toFixed(2));
+
+  const processRows = [
+    {
+      id: 'p_layer',
+      location: isPrusa ? 'Print → Layers' : 'Quality → Layer height',
+      setting: 'Layer height / Initial',
+      value: `${layerHeightMm.toFixed(2)} / ${layerHeightMm.toFixed(2)} mm`,
+      reason: 'Aligns horizontal mating steps and bridge ceilings to exact layer multiples.',
+    },
+    {
+      id: 'p_xycomp',
+      location: isPrusa ? 'Print → Advanced' : 'Quality → Precision',
+      setting: 'X-Y hole / contour comp.',
+      value: '0.0 / 0.0 mm',
+      reason: 'CAD already embeds calibrated material clearances—do not double-expand bores or hex sockets.',
+    },
+    {
+      id: 'p_topw',
+      location: isPrusa ? 'Print → Advanced' : 'Quality → Line width',
+      setting: 'Top surface line width',
+      value: `${topWidthMm} mm`,
+      reason: 'Refines mating decks and angled chamfers for smoother contact surfaces.',
+    },
+    {
+      id: 'p_avoid',
+      location: isPrusa ? 'Print → Perimeters' : 'Quality → Walls & surfaces',
+      setting: 'Avoid crossing walls',
+      value: 'Enabled (detour 200)',
+      reason: 'Routes travel moves along perimeters instead of dragging ooze/stringing across inner slots and bores.',
+    },
+    {
+      id: 'p_shells',
+      location: isPrusa ? 'Print → Perimeters' : 'Strength → Walls / Shells',
+      setting: 'Walls / Top / Bottom',
+      value: `${defaultWalls}w · ${topLayers} top · ${btmLayers} btm`,
+      reason: 'Provides rigid perimeter hoop strength and solid clamping/bearing faces.',
+    },
+    {
+      id: 'p_infill',
+      location: isPrusa ? 'Print → Infill' : 'Strength → Sparse infill',
+      setting: 'Sparse infill',
+      value: `${defaultInfill}% ${defaultInfillPattern}`,
+      reason: 'Isotropic 3D internal support with low directional thermal-shrinkage stress.',
+    },
+    {
+      id: 'p_flspeed',
+      location: isPrusa ? 'Print → Speed' : 'Speed → Initial layer',
+      setting: 'First layer speed',
+      value: '30 mm/s',
+      reason: 'Maximizes polymer wet-out on PEI build plates to prevent first-layer corner peel.',
+    },
+    {
+      id: 'p_ovh',
+      location: isPrusa ? 'Print → Speed' : 'Speed → Overhang speed',
+      setting: 'Slow down for overhangs',
+      value: 'Unchecked (OFF)',
+      reason: 'Keeps outer-wall speed constant across Z heights to prevent gloss/matte horizontal banding.',
+    },
+    {
+      id: 'p_brim',
+      location: isPrusa ? 'Print → Skirt & brim' : 'Others → Bed adhesion',
+      setting: 'Brim / Mouse ears',
+      value: brimVal,
+      reason: brimReason,
+    },
+  ];
+
+  const filamentRows = [
+    {
+      id: 'f_temps',
+      location: 'Filament → Temperatures',
+      setting: 'Nozzle / Bed temp',
+      value: `${matInfo.nozzleTemp}°C / ${matInfo.bedTemp}°C`,
+      reason: isHighShrink && printerProfile.enclosed
+        ? `Heat-soak enclosed chamber ~10 min at ${matInfo.bedTemp}°C bed before starting to prevent mid-print warp.`
+        : `Target thermal profile for clean interlayer bonding in ${matInfo.label}.`,
+    },
+  ];
+
+  if (isHighShrink) {
+    filamentRows.push({
+      id: 'f_aux',
+      location: 'Filament → Cooling',
+      setting: 'Aux part cooling fan',
+      value: '0% (OFF)',
+      reason: `Side draft fan chills ${matInfo.label} unevenly and causes warping or layer splitting—keep off.`,
+    });
+  }
+
+  filamentRows.push({
+    id: 'f_cool_slow',
+    location: 'Filament → Cooling',
+    setting: 'Slow down for layer cooling',
+    value: 'Unchecked (OFF)',
+    reason: 'Maintains uniform volumetric flow and consistent matte/gloss wall finish.',
+  });
+
+  if (matInfo.shrinkagePct >= 0.65) {
+    const compPct = (100 - matInfo.shrinkagePct).toFixed(1);
+    filamentRows.push({
+      id: 'f_shrink',
+      location: 'Filament → Shrinkage',
+      setting: 'Filament shrinkage',
+      value: `${compPct}% (or calibrated)`,
+      reason: `Compensates ~${matInfo.shrinkagePct}% thermal contraction on parts >40 mm mating with metal COTS hardware.`,
+    });
+  }
+
+  if (matInfo.flexible) {
+    filamentRows.push({
+      id: 'f_tpu',
+      location: 'Filament → Spool & Flow',
+      setting: 'Feed & Max vol. speed',
+      value: 'External spool · ≤ 3.5 mm³/s',
+      reason: 'Soft TPU buckles inside AMS/CFS feeders and under high back-pressure.',
+    });
+  }
+
+  if (matInfo.hardenedNozzle) {
+    filamentRows.push({
+      id: 'f_nozzle',
+      location: 'Printer → Hotend',
+      setting: 'Nozzle & extruder gear',
+      value: `Hardened steel ≥ ${nozzleMm} mm`,
+      reason: `Abrasive fibers in ${matInfo.label} rapidly erode brass nozzles.`,
+    });
+  }
+
+  filamentRows.push({
+    id: 'f_zhop',
+    location: 'Printer → Extruder',
+    setting: 'Z hop when retracted',
+    value: '0 mm',
+    reason: 'Removes spiral/circle Z-hop dwell wisps on rigid parts and shortens print time.',
+  });
+
+  const sections = [
+    { id: 'process', title: 'Global Process', rows: processRows },
+    { id: 'filament', title: 'Filament & Printer', rows: filamentRows },
+  ];
+
+  const modRows = [];
+  if (roundParts.length > 0) {
+    const names = roundParts.slice(0, 3).map((p) => p.label).join(', ');
+    modRows.push({
+      id: 'm_concentric',
+      location: `Objects → ${names}`,
+      setting: 'Top / Bottom pattern',
+      value: 'Concentric · 35% infill',
+      reason: 'Aligns circular toolpaths with round rims/gears and reinforces hub torque walls.',
+    });
+  }
+  modRows.push({
+    id: 'm_bridge',
+    location: 'Right-click → Add modifier',
+    setting: 'Internal bridge / hole zones',
+    value: 'Slow down for overhangs = ON',
+    reason: 'Cools internal short bridges locally without slowing outer cosmetic walls (bottom-most modifier wins).',
+  });
+  sections.push({ id: 'modifiers', title: 'Objects & Modifiers', rows: modRows });
+
+  const previewChecks = [
+    {
+      id: 'chk_speed',
+      label: 'Speed color view: verify outer walls show one uniform speed color with no horizontal slowdown bands.',
+    },
+    {
+      id: 'chk_layer1',
+      label: 'Layer 1 toolpath: scrub Layer 1 to confirm circular bases start outside-in (nudge Initial layer width ±0.04 mm if center-out).',
+    },
+    {
+      id: 'chk_dots',
+      label: `Top surfaces: zoom into acute corners—nudge Top surface width (${topWidthMm} mm ±0.02 mm) if isolated single-dot extrusions appear.`,
+    },
+    {
+      id: 'chk_seam',
+      label: 'Z-seam & modifiers: rotate round parts 1°–3° around Z if Aligned seams scatter; nudge modifier size ±0.3 mm if boundary bridges glitch.',
+    },
+  ];
+
+  return {
+    title: 'Slicer Settings & Checklist',
+    sections,
+    previewChecks,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // 6. CLI Entry Point
 // ---------------------------------------------------------------------------
@@ -1058,6 +1346,15 @@ function main() {
   }
 
   const advisories = buildHardwareAndMaterialAdvisories(printerProfile, partRecords, totalYAligned, nozzleMm);
+  const slicerSetup = buildSlicerSetup(printerProfile, defaultMatInfo, partRecords, {
+    layerHeightMm,
+    nozzleMm,
+    defaultWalls,
+    defaultInfill,
+    defaultInfillPattern,
+    totalYAligned,
+    customSetup: spec.slicerSetup || null,
+  });
 
   const out3mf = cli.outPath ? resolve(cli.outPath) : join(outDir, 'project.3mf');
   const outParentDir = dirname(out3mf);
@@ -1153,6 +1450,7 @@ function main() {
     notes: userNotes || undefined,
     excludedCotsHardware: excludedCotsFiles.length ? excludedCotsFiles : undefined,
     advisories,
+    slicerSetup,
     totals: {
       plateCount: plateSummaries.length,
       itemCount: totalItems,
