@@ -1,6 +1,6 @@
 # Factorian Designs FDM Slicer Optimization Reference (`Bambu Studio` / `OrcaSlicer` / `PrusaSlicer`)
 
-Distilled from Factorian Designs' batch-production methodology (*"Crazy 3D Slicer Hacks for Perfect Prints!"*, `https://www.youtube.com/watch?v=dWL2swAqcyY`), mapped across modern desktop slicers with exact parameter names, trade-offs, and why each step requires human/GUI Slice Preview verification rather than blind `.3mf` metadata injection.
+Distilled from Factorian Designs' production methodology (*"Crazy 3D Slicer Hacks for Perfect Prints!"* and *"Slicing Resolution, Slice Gap Closing Radius & Mesh Precision"*), mapped across modern desktop slicers with exact parameter names, hardware limits, and why each step requires human/GUI Slice Preview verification rather than blind `.3mf` metadata injection.
 
 ---
 
@@ -8,7 +8,10 @@ Distilled from Factorian Designs' batch-production methodology (*"Crazy 3D Slice
 
 | Optimization Goal | Bambu Studio / OrcaSlicer Location | PrusaSlicer Location | Recommended Value | Why It Matters |
 | :--- | :--- | :--- | :--- | :--- |
-| **Reveal all tuning parameters** | Top-left Process toggle → **`Advanced`** | Top-right mode switch → **`Expert`** | `ON` | Exposes shell thickness, detour length, line widths, and modifier overrides. |
+| **Eliminate curved-wall layer offsets & rough patches (Part 1)** | `Quality → Precision → Resolution` | `Print Settings → Advanced → Slicing → Resolution` | **`0.003–0.004 mm`** (modern 32-bit / Bambu / Klipper / Prusa MK4+); **`0.008–0.012 mm`** (older 8-bit boards; `0.006 mm` slow only). **Never `<= 0.002` or `0` at high speed!** | Controls how tightly G-code tracks curved STL contours. Values `>= 0.05 mm` cause visible layer-to-layer offsets; `<= 0.002 mm` at `200 mm/s` overflows MCU command queues (skipped extrusions or zits). |
+| **Unlock fine resolution on clean STLs (Part 2 — MUST pair with Resolution!)** | `Quality → Precision → Slice gap closing radius` | `Print Settings → Advanced → Slicing → Slice gap closing radius` | **`0.01 mm`** on clean watertight STLs *(keep default `0.049 mm` only on broken meshes with micro-cracks)* | Default `0.049 mm` heals gaps `< 2 × 0.049 ≈ 0.10 mm` during triangle slicing, silently overriding `0.004 mm` `Resolution` unless both are lowered together! |
+| **Avoid firmware curve-planner conflicts** | `Quality → Precision → Arc fitting` | `Print Settings → Advanced → Slicing → Arc fitting` | **`OFF` (Unchecked)** on **Bambu Lab H2 series (`H2D/H2C/H2S`)**, **most Klipper printers**, or whenever unsure *(otherwise trust stock printer preset)* | `G2/G3` arcs conflict with internal curve-planning systems on Bambu H2 & Klipper and do not directly improve wall quality over proper `0.003–0.004 mm` linear resolution. |
+| **Reveal all tuning parameters** | Top-left Process toggle → **`Advanced`** | Top-right mode switch → **`Expert`** | `ON` | Exposes shell thickness, detour length, line widths, precision, and modifier overrides. |
 | **Stop unwanted solid infill under slopes** *(Mode B lean shell)* | `Strength → Top/Bottom shells → Ensure vertical shell thickness` (or `Top shell thickness = 0`) | `Print Settings → Layers and perimeters → Ensure vertical shell thickness` | `Unchecked` globally; `Checked` locally on overhang modifiers | Prevents the slicer from packing dense solid-infill wedges behind sloped walls where hollow shell strength is already sufficient. |
 | **Prevent nozzle dragging across walls** | `Quality → Walls and surfaces → Avoid crossing walls` + `Max detour length` | `Print Settings → Layers and perimeters → Avoid crossing perimeters` + `Max detour length` | `Enabled`, `200` (`200 mm` or `200%`) | Routes travel moves along perimeters instead of cutting across open cavities, eliminating inner-wall stringing and surface oozing scars. |
 | **Geometry-matched surface paths** | `Strength → Top/Bottom surface pattern` & `Internal solid infill pattern` | `Print Settings → Infill → Top/Bottom fill pattern` | `Concentric` (for round/annular parts); `Monotonic line` (for flat rectangular decks) | Concentric rings follow circular walls continuously without short high-jerk reversals. |
@@ -52,7 +55,29 @@ Example 4-modifier stack for a hollow cup / housing (from top to bottom in the O
 
 ---
 
-## 3. Why Automated `.3mf` Generation Should Stay Geometry-Only
+## 3. Curved-Wall Precision Deep Dive: `Resolution`, `Slice Gap Closing Radius`, `Arc Fitting` & `STL vs. STEP`
+
+### Why Curved Walls Look Slightly Rough or Offset Even After Drying & PA Calibration
+1. **The Hidden Interaction Between `Resolution` and `Slice Gap Closing Radius`**:
+   - Every slicer slices triangulated meshes (`STL`). `Resolution` (standard default `0.012 mm`) filters out collinear/redundant contour vertices during G-code generation.
+   - However, before G-code filtering finishes, **`Slice gap closing radius`** (default `0.049 mm`) closes any gap or contour crack narrower than **`2 × 0.049 = 0.098 mm`** to protect against broken, non-manifold meshes.
+   - **Result**: Lowering `Resolution` from `0.012 mm` to `0.004 mm` **produces zero visual change** if `Slice gap closing radius` remains at `0.049 mm`! Only when `Slice gap closing radius` is simultaneously lowered to **`0.01 mm`** do inner and outer curved walls stack cleanly without random rough patches.
+2. **Why `0 / 0` (or `<= 0.002 mm`) Breaks Prints at Normal/High Speeds (`~200 mm/s`)**:
+   - Setting `Resolution = 0` (or `0.002 mm`) generates thousands of ultra-short `G1` moves per second.
+   - At `200 mm/s`, the motion controller hits command-rate saturation:
+     - **Fast modern printers (e.g., Bambu X1/P1/A1)**: May **skip extrusion segments entirely**, leaving porous, under-extruded internal walls that snap apart easily!
+     - **Older 8-bit / Marlin boards (e.g., classic Ender-3)**: Stall momentarily as the serial/planner buffer empties, leaving molten nozzle **zits/blobs** all over curved walls.
+   - **Verified Hardware Sweet Spots**:
+     - **Modern 32-bit / High-Speed Printers (`Bambu X1/P1/A1/H2`, `Klipper`, `Prusa MK4S/CORE One/XL`)**: `Resolution = 0.003–0.004 mm` + `Slice gap closing radius = 0.01 mm` (`200+ mm/s` safe).
+     - **Older 8-bit Printers**: `Resolution = 0.008–0.012 mm` (`0.006 mm` only at slow speeds) + `Slice gap closing radius = 0.01 mm`.
+3. **Why Direct CAD `.STL` Export Beats Slicer `.STEP` Import on Organic / Curved Shapes**:
+   - Slicers **never** slice NURBS `.STEP` surfaces directly—they run a fast internal STEP-to-STL tessellator on import.
+   - On organic, lofted, or skewed curved walls (such as curved planters, ergonomic grips, or skewed sight-glass bodies), the slicer's built-in STEP importer frequently generates **large flat triangles and visible dents** even on "high quality" STEP import settings.
+   - **Best Practice**: Export a fine, watertight `.STL` directly from CAD (dense small triangles on curved regions, minimal triangles on flat planes; avoid multi-million-triangle overkill), and verify in the slicer via **`Right-click → Simplify model → Show wireframe`** (slider all the way left, then cancel without simplifying).
+
+---
+
+## 4. Why Automated `.3mf` Generation Should Stay Geometry-Only
 
 1. **Incompatible Brand & Version Schemas**:
    - Even closely related forks diverge on enum values (e.g., OrcaSlicer `brim_type="mouse_ear"` throws an unrecognized-value warning in Bambu Studio, which requires `brim_type="painted"` plus interactive GUI-painted ear coordinates).

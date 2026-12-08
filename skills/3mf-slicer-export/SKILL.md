@@ -127,6 +127,12 @@ auto-synthesizes a smart baseline `slicerSetup`):
             "reason": "CAD 已内置实测 ABS 公差，禁止叠加正孔补偿以防紧配槽变松"
           },
           {
+            "location": "Quality → Precision",
+            "setting": "Resolution / Gap closing",
+            "value": "0.004 / 0.01 mm",
+            "reason": "两项必须同时调低（默认 0.049 间隙闭合会吞掉高分辨率）以消除圆弧壁层间微错位；切勿设 0 以防高速丢步缺料"
+          },
+          {
             "location": "Quality → Walls & surfaces",
             "setting": "Avoid crossing walls",
             "value": "Enabled (detour 200)",
@@ -197,8 +203,10 @@ reply concisely with:
    (`| 勾选 (- [ ]) | 切片器路径 | 参数名称 | 推荐设定 | 为什么这么设 |`) followed by a
    **`- [ ]` Preview Final Checklist**—matching the interactive checklist embedded
    in the **Print Plate** viewer tab:
-   - **Table 1 — Global Process (`全局工艺 — Quality / Strength / Speed / Others`)**:
-     - `Layer height`, **`X-Y hole / contour compensation → 0.0 / 0.0 mm`** (no double-dipping!), `Wall loops / Top / Bottom shells`, `Sparse infill % + pattern` (or Mode B Lean Shell if batch-printing cups/shells);
+   - **Table 1 — Global Process (`全局工艺 — Precision / Quality / Strength / Speed / Others`)**:
+     - `Layer height`, **`X-Y hole / contour compensation → 0.0 / 0.0 mm`** (no double-dipping!);
+     - **Curved-wall precision pair**: **`Resolution → 0.003–0.004 mm`** (modern 32-bit / Bambu / Klipper / Prusa MK4+; `0.008–0.012 mm` on older 8-bit boards; **never `<= 0.002` or `0` at high speed**) **paired with `Slice gap closing radius → 0.01 mm`** on clean watertight STLs, plus **`Arc fitting → OFF`** on **Bambu Lab H2 series (`H2D/H2C/H2S`)** and **Klipper** machines;
+     - `Wall loops / Top / Bottom shells`, `Sparse infill % + pattern` (or Mode B Lean Shell if batch-printing cups/shells);
      - **`First layer speed → 30 mm/s`** (+ `+0.1 mm` `Elephant foot compensation` if adding squish);
      - **`Avoid crossing walls → Enabled (Max detour 200)`** if parts have inner bores/cavities;
      - **Outer-wall speed equalization**: uncheck **`Slow down for overhangs`** globally;
@@ -207,8 +215,8 @@ reply concisely with:
      - Uncheck `Cooling → Slow printing down for better layer cooling` for uniform wall gloss (unless printing tiny `< 10 mm` spires); set `Extruder → Z hop when retracted = 0 mm` on rigid parts; plus material/hardware rows (`Aux Fan = 0%` + shrinkage `%` for `ABS/ASA`, external spool + `<= 3.5 mm³/s` for soft `TPU`, hardened nozzle for `-CF`).
    - **Table 3 — Objects & Shape Modifiers (`局部对象与几何修改器 — 按需添加`)**:
      - Reusable parts check (if iterating), `Concentric` pattern on circular knobs/wheels/gears, high-stress part reinforcement (`4–5 walls, 35–50% infill`), or `Rectilinear` Cylinder support-pillar + local `Slow down for overhangs = ON` modifiers (noting that **the bottom-most modifier in the Object List has highest priority**).
-   - **Checklist 4 — Slice Preview 30-Second Final Check (`- [ ]` items)**:
-     - `- [ ]` `Speed` color view uniformity; `- [ ]` Layer 1 circular outside-in direction (`Initial layer line width ±0.04 mm`); `- [ ]` `Top surface line width` (`0.36–0.38 ±0.02 mm`) single-dot extrusion cleanup; `- [ ]` `1°–3°` Z-rotation seam alignment & `±0.3 mm` modifier boundary check.
+   - **Checklist 4 — Mesh & Slice Preview 30-Second Final Check (`- [ ]` items)**:
+     - `- [ ]` Wireframe curved-triangle check (`Right-click → Simplify model → Show wireframe`, slider left, cancel — prefer direct CAD `.stl` over slicer `.step` import on organic curves); `- [ ]` `Speed` color view uniformity; `- [ ]` Layer 1 circular outside-in direction (`Initial layer line width ±0.04 mm`); `- [ ]` `Top surface line width` (`0.36–0.38 ±0.02 mm`) single-dot extrusion cleanup; `- [ ]` `1°–3°` Z-rotation seam alignment & `±0.3 mm` modifier boundary check.
 3. **Clickable Print Plate Pill**:
    ```markdown
    [Open Print Plate](sidecar://antigravity-3d-print/stl_viewer/?project=/absolute/path/to/<project-root>/3d-output&tab=plate)

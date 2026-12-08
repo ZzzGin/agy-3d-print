@@ -3,14 +3,16 @@ name: fdm-slicer-optimization
 description: >-
   Advanced FDM 3D slicer manual tuning and modifier checklist workflow (distilled
   from Factorian Designs' production methodology for Bambu Studio, OrcaSlicer,
-  and PrusaSlicer): lean-shell subtractive slicing, surgical shape modifiers
-  instead of fragile lightning infill, outer-wall speed equalization for uniform
-  surface gloss, first-layer outside-in toolpath & squish/elephant-foot tuning,
-  wall-crossing & Z-hop cleanup, and top-surface single-dot extrusion elimination.
-  Activate whenever the user asks how to configure or optimize slicer settings,
-  fix gloss banding, first-layer peeling, stringing, or rough top layers, use
-  slicer modifiers, or generate a manual slicer settings checklist after placing
-  models on a build plate.
+  and PrusaSlicer): coupled Resolution + Slice Gap Closing Radius tuning for
+  flawless curved walls (and Arc Fitting / STEP-vs-STL traps), lean-shell
+  subtractive slicing, surgical shape modifiers instead of fragile lightning
+  infill, outer-wall speed equalization for uniform surface gloss, first-layer
+  outside-in toolpath & squish/elephant-foot tuning, wall-crossing & Z-hop
+  cleanup, and top-surface single-dot extrusion elimination. Activate whenever
+  the user asks how to configure or optimize slicer settings, fix inconsistent or
+  rough curved walls, gloss banding, first-layer peeling, stringing, or rough top
+  layers, use slicer modifiers, or generate a manual slicer settings checklist
+  after placing models on a build plate.
 ---
 
 # FDM Slicer Optimization & Surgical Modifier Guide
@@ -64,7 +66,30 @@ Recommend these whenever the part has inner cavities, holes, or circular symmetr
 
 ---
 
-## Step 3: Equalize Outer-Wall Speeds (`均衡外壁速度，消除阴阳面/光泽断层`)
+## Step 3: Flawless Curved Walls — Coupled `Resolution` + `Slice Gap Closing Radius` & Mesh Hygiene (`曲面外壁层间对齐与精度联动铁律`)
+
+Recommend this whenever a model has **round, cylindrical, organic, or curved inner/outer walls**—especially if dried, PA-calibrated filament still shows subtle layer-to-layer wall offsets or random slightly rough curved wall patches under top-down light:
+
+1. **Lower `Resolution` AND `Slice gap closing radius` Together (`Quality → Precision`)**:
+   - *Why lowering `Resolution` alone fails*: `Slice gap closing radius` (default `0.049 mm`) fuses/smooths geometry cracks smaller than **`2 × value` (`~0.10 mm`)** during triangle slicing, silently overriding fine `Resolution` values (`0.004 mm` looks identical to `0.012 mm` until `Slice gap closing radius` is lowered too!). Also check third-party `.3mf` profiles to ensure `Resolution` was never raised above `0.012 mm` (e.g., `0.05 mm` causes severe layer-offset faceting).
+   - **Never set both to `0` (or `Resolution <= 0.002 mm`) at normal/high speeds (`>= 150–200 mm/s`)**: Hyper-dense micro-segments overflow the printer's command throughput, causing **skipped extrusions / missing wall lines & weak layer bonding** (on fast modern machines) or **buffer-starvation pauses & surface zits** (on older Marlin boards).
+   - **Hardware-Matched Sweet Spots**:
+     - **Modern 32-bit / High-Speed Printers** (`Bambu Lab X1 / P1 / A1 / H2`, `Klipper / Voron / Qidi`, `Prusa MK4S / CORE One / XL`):
+       - **`Resolution` (`分辨率`) → `0.003 – 0.004 mm`**
+       - **`Slice gap closing radius` (`切片间隙闭合半径`) → `0.01 mm`** *(for clean watertight STLs; keep `0.049 mm` only on broken third-party STLs with micro-holes)*
+     - **Older 8-bit / Low-Bandwidth Printers** (`Ender-3` 8-bit, older AVR Marlin boards):
+       - **`Resolution` → `0.008 – 0.012 mm`** *(drop to `0.006 mm` **only** at slow print speeds)*
+       - **`Slice gap closing radius` → `0.01 mm`**
+2. **`Arc Fitting` (`G2/G3` 圆弧拟合) Firmware Rule — When to Keep OFF**:
+   - *Why*: `Arc fitting` (`Quality → Precision`) converts short `G1` segments into `G2/G3` arcs (which most firmwares convert right back into linear segments anyway), so it does **not** directly improve wall quality and cannot prevent `Resolution = 0` command skipping.
+   - *Rule*: **Keep `Arc fitting = OFF` on all Bambu Lab H2-series printers (`H2D / H2C / H2S`) and most Klipper printers** (`Voron`, `Qidi`, `Creality K1/K2`, `Elegoo`), because `G2/G3` arcs conflict with their internal firmware curve-planning systems! Trust the stock printer preset; if unsure, leave **`Arc fitting = OFF`**.
+3. **Mesh Input Hygiene — Direct Fine CAD `.STL` Beats Slicer `.STEP` Import (`优先从 CAD 直接导出精细 STL，而非把 STEP 丢给切片软件离散`)**:
+   - *Why*: Slicers always convert `.STEP` files into `.STL` internally before slicing, and built-in slicer STEP tessellators often produce **coarse, uneven triangles and visible surface dents** on organic, lofted, or skewed curved bodies even on "high quality" import settings!
+   - *How to verify*: Export fine watertight `.STL` directly from CAD (small triangles on curved surfaces, minimal few triangles on flat planes; avoid multi-million-triangle bloat), then check in the slicer via **`Right-click object → Simplify model → Show wireframe`** (pull slider all the way left without applying) to confirm curved walls look round rather than flat-faceted.
+
+---
+
+## Step 4: Equalize Outer-Wall Speeds (`均衡外壁速度，消除阴阳面/光泽断层`)
 
 Recommend this whenever surface finish uniformity matters—**mandatory for Matte, Silk, and dark `PLA / PETG / ASA` filaments**:
 
@@ -77,7 +102,7 @@ Recommend this whenever surface finish uniformity matters—**mandatory for Matt
 
 ---
 
-## Step 4: Bulletproof First Layer (`首层防翻车三板斧`)
+## Step 5: Bulletproof First Layer (`首层防翻车三板斧`)
 
 Recommend these for reliable adhesion and crisp bottom edges:
 
@@ -94,7 +119,7 @@ Recommend these for reliable adhesion and crisp bottom edges:
 
 ---
 
-## Step 5: Surgical Shape Modifiers Instead of Global Bloat or Lightning Infill (`局部几何修改器实战`)
+## Step 6: Surgical Shape Modifiers Instead of Global Bloat or Lightning Infill (`局部几何修改器实战`)
 
 Never recommend `Lightning infill` for parts with floating internal floors or functional walls—lightning branches are paper-thin, wiggle during extrusion (~1-in-30 batch failure rate), and waste stray branches on side walls where zero support is needed. Use **Shape Modifiers** (`Right-click object → Add modifier → Cylinder / Cube / Sphere`) instead:
 
@@ -112,7 +137,7 @@ Never recommend `Lightning infill` for parts with floating internal floors or fu
 
 ---
 
-## Step 6: Extra Clean Top Layers & Seam Alignment (`极致顶面与消除单点挤出麻点`)
+## Step 7: Extra Clean Top Layers & Seam Alignment (`极致顶面与消除单点挤出麻点`)
 
 Recommend these final Slice Preview checks before hitting Print:
 
@@ -131,10 +156,10 @@ Recommend these final Slice Preview checks before hitting Print:
 
 1. **In Chat — Checkable Markdown Tables + Final Preview Checklist**:
    Present recommendations as **Markdown Tables with Checkboxes (`- [ ]`)** grouped by slicer UI location so the user can enter and tick off only what they need in 60 seconds:
-   - **1. Global Process Table (`全局工艺 — Quality / Strength / Speed / Others`)**
+   - **1. Global Process Table (`全局工艺 — Precision / Quality / Strength / Speed / Others`)**
    - **2. Filament & Printer Table (`耗材与机器 — Cooling / Extruder`)** *(only if speed equalization, thermal enclosure, or Z-hop applies)*
    - **3. Objects & Shape Modifiers Table (`局部对象与几何修改器 — 按优先级从上到下排序`)** *(only for parts that genuinely benefit)*
-   - **4. Slice Preview Final Checklist (`- [ ]` items — `Speed` 视图 / 首层走向 / 顶面单点颗粒 / Z 缝)**
+   - **4. Mesh & Slice Preview Final Checklist (`- [ ]` items — Wireframe 曲面网格 / `Speed` 视图 / 首层走向 / 顶面单点颗粒 / Z 缝)**
 
    Use columns: **`| Check (- [ ]) | Slicer Path | Setting Name | Recommended Value | Why (1-sentence reason) |`**.
 2. **In `Print Plate` Viewer Tab — Sync `slicerSetup` via `pack_3mf_plate.mjs --spec`**:

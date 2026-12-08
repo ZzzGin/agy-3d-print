@@ -116,20 +116,33 @@ export async function initCad(options = {}) {
   const exported = [];
 
   // -------------------------------------------------------------------------
-  // 1. 2D CrossSection Helpers (XY plane)
+  // 1. 2D CrossSection Helpers (XY plane) + Adaptive Chordal-Sag Subdivision
   // -------------------------------------------------------------------------
+
+  /**
+   * Computes full-circle segment count to keep curved wall chordal sag <= `maxSagMm` (default
+   * `0.008 mm`, pairing cleanly with `Resolution = 0.003–0.004 mm` + `Slice gap closing = 0.01 mm`)
+   * without bloating small bores or flat faces. Rounded to a multiple of 4 for axis alignment.
+   */
+  function adaptiveCircleSegs(r, maxSagMm = 0.008, minSegs = 40, maxSegs = 200) {
+    const rad = Math.max(0.5, Math.abs(Number(r) || 1));
+    const raw = Math.ceil(Math.PI * Math.sqrt(rad / (2 * maxSagMm)));
+    const clamped = Math.min(maxSegs, Math.max(minSegs, raw));
+    return Math.ceil(clamped / 4) * 4;
+  }
 
   /**
    * Rectangle with optional XY corner rounding (`r > 0` prevents sharp-corner warping on Z=0).
    */
-  function roundedRect(w, d, r = 0, { center = true, segs = 16 } = {}) {
+  function roundedRect(w, d, r = 0, { center = true, segs } = {}) {
     const cr = Math.max(0, Math.min(r, w * 0.5 - 1e-4, d * 0.5 - 1e-4));
+    const resolvedSegs = segs ?? adaptiveCircleSegs(cr, 0.008, 32, 160);
     let cs;
     if (cr <= 1e-5) {
       cs = CrossSection.square([w, d], true);
     } else {
       const inner = CrossSection.square([Math.max(1e-4, w - 2 * cr), Math.max(1e-4, d - 2 * cr)], true);
-      cs = inner.offset(cr, 'Round', 2, segs);
+      cs = inner.offset(cr, 'Round', 2, resolvedSegs);
       inner.delete();
     }
     if (!center) {
@@ -143,11 +156,12 @@ export async function initCad(options = {}) {
   /**
    * Stadium / oblong slot along X (`length` = total outer length including end caps).
    */
-  function slot2d(length, width, { center = true, segs = 24 } = {}) {
+  function slot2d(length, width, { center = true, segs } = {}) {
     const r = width * 0.5;
+    const resolvedSegs = segs ?? adaptiveCircleSegs(r, 0.008, 32, 160);
     const span = Math.max(0, length - width);
-    const c1 = CrossSection.circle(r, segs).translate([-span * 0.5, 0]);
-    const c2 = CrossSection.circle(r, segs).translate([span * 0.5, 0]);
+    const c1 = CrossSection.circle(r, resolvedSegs).translate([-span * 0.5, 0]);
+    const c2 = CrossSection.circle(r, resolvedSegs).translate([span * 0.5, 0]);
     const cs = CrossSection.hull([c1, c2]);
     c1.delete();
     c2.delete();
@@ -163,12 +177,13 @@ export async function initCad(options = {}) {
    * Support-free 45° teardrop cross-section in XY (crown points toward +Y so rotating +90°
    * around X points the peak straight toward +Z!). Inscribed circle radius = `r`.
    */
-  function teardrop2d(r, { flatTop = 0, segs = 36 } = {}) {
+  function teardrop2d(r, { flatTop = 0, segs } = {}) {
+    const resolvedSegs = segs ?? adaptiveCircleSegs(r, 0.008, 36, 160);
     const pts = [];
     // Circular arc from +45° around bottom to +135° (counter-clockwise: 135° -> 405°)
     const startDeg = 135;
     const endDeg = 405;
-    const nArc = Math.max(12, Math.round(segs * 0.75));
+    const nArc = Math.max(12, Math.round(resolvedSegs * 0.75));
     for (let i = 0; i <= nArc; i++) {
       const ang = ((startDeg + (endDeg - startDeg) * (i / nArc)) * Math.PI) / 180;
       pts.push([r * Math.cos(ang), r * Math.sin(ang)]);
@@ -189,9 +204,10 @@ export async function initCad(options = {}) {
    * Circle with a flat D-cut bottom chord (`flatFraction` of diameter shaved off `-Y`),
    * ensuring horizontal pins/shafts print flat on Z=0 with <=45° side overhangs.
    */
-  function dCutCircle2d(r, { flatFraction = 0.18, segs = 40 } = {}) {
+  function dCutCircle2d(r, { flatFraction = 0.18, segs } = {}) {
+    const resolvedSegs = segs ?? adaptiveCircleSegs(r, 0.008, 40, 160);
     const yCut = -r + Math.max(0.05, Math.min(0.45, flatFraction)) * (2 * r);
-    const circle = CrossSection.circle(r, segs);
+    const circle = CrossSection.circle(r, resolvedSegs);
     const clip = CrossSection.square([r * 4, r * 4], true).translate([0, yCut + r * 2]);
     const out = circle.intersect(clip);
     circle.delete();
@@ -232,7 +248,7 @@ export async function initCad(options = {}) {
    * Box with XY corner radius (`r`) and exact 45° bottom (`bottom`, elephant's-foot relief)
    * and/or top (`top`) chamfers. Seated on Z = 0..h with zero sliver triangles.
    */
-  function chamferBox(w, d, h, { r = 0, bottom = 0.5, top = 0, centerXY = true, segs = 16 } = {}) {
+  function chamferBox(w, d, h, { r = 0, bottom = 0.5, top = 0, centerXY = true, segs } = {}) {
     const b = Math.max(0, Math.min(bottom, h * 0.45, w * 0.45, d * 0.45));
     const t = Math.max(0, Math.min(top, (h - b) * 0.9, w * 0.45, d * 0.45));
     const fullCs = roundedRect(w, d, r, { center: true, segs });
@@ -274,7 +290,8 @@ export async function initCad(options = {}) {
    * Vertical cylinder with exact 45° bottom (`bottom`) and/or top (`top`) chamfers via revolve.
    * Seated on Z = 0..h, centered on X=0, Y=0.
    */
-  function chamferCylinder(r, h, { bottom = 0.5, top = 0, segs = 48 } = {}) {
+  function chamferCylinder(r, h, { bottom = 0.5, top = 0, segs } = {}) {
+    const resolvedSegs = segs ?? adaptiveCircleSegs(r, 0.008, 48, 200);
     const b = Math.max(0, Math.min(bottom, h * 0.48, r - 0.05));
     const t = Math.max(0, Math.min(top, (h - b) * 0.95, r - 0.05));
     const pts = [[0, 0]];
@@ -290,7 +307,7 @@ export async function initCad(options = {}) {
     }
     pts.push([0, h]);
     const prof = CrossSection.ofPolygons([pts]);
-    const solid = prof.revolve(segs, 360);
+    const solid = prof.revolve(resolvedSegs, 360);
     prof.delete();
     return solid;
   }

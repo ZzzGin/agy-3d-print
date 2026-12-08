@@ -255,7 +255,7 @@ Different polymers differ sharply in thermal shrinkage, surface stiction, string
 
 ## 6. Sculpted & Curved Mesh Tessellation (`曲面与流线网格细分准则 — 防折线且防卡顿`)
 
-Slicers (Bambu Studio / OrcaSlicer / PrusaSlicer) slice `.stl` triangles **literally**—they do **not** smooth coarse polylines into true arcs. Conversely, naive uniform subdivision (`> 50,000` triangles per part) bloats `.3mf` XML parsing, shadow baking, and raycasting.
+Slicers (Bambu Studio / OrcaSlicer / PrusaSlicer) slice `.stl` triangles **literally**—they do **not** smooth coarse polylines into true arcs, and built-in slicer `.step` tessellators frequently dent organic, lofted, or skewed curved bodies with uneven coarse triangles even on "high quality" STEP import settings. Conversely, naive uniform subdivision (`> 50,000–500,000` triangles per part) bloats slicing without improving flat walls. Export watertight `.stl` directly from CAD with fine triangles strictly on curved regions and minimal triangles on flat faces:
 
 1. **Crease-Aligned Zero-Redundancy Ribbing (`周向折痕对齐减面`)**:
    - Never waste triangles splitting flat rib crests, flat valley floors, or planar walls into multiple coplanar strips. Place vertices directly on exact geometric creases (e.g., `4` stations per flat-topped rib: left crest, right crest, right valley, left valley).
@@ -263,7 +263,7 @@ Slicers (Bambu Studio / OrcaSlicer / PrusaSlicer) slice `.stl` triangles **liter
 2. **Streamline Phase Tracking on Helical / Twisted Features (`螺旋流线相位追踪`)**:
    - When sweeping S-curved or helical ribs along `Z` or `R`, parameterize mesh columns along **constant rib phase (`psi = theta + phi_twist`)** rather than fixed `theta`—otherwise vertical quads cut diagonally across crests and valleys in a jagged basket-weave pattern. Set total twist to an exact integer multiple of the base grid step (`360° / N_THETA`).
 3. **Curvature-Driven Chordal & Angular Bounds (`流线方向弦高与转角双控`)**:
-   - Along every curved direction (circumference, radial swirl, axial taper), keep **chordal sag `<= 0.02–0.04 mm`** and **adjacent segment tangent kink `<= 1.5°–2.0°`** so neither specular viewer highlights nor physical prints show polyline facets.
+   - Along every curved direction (circumference, radial swirl, axial taper), keep **chordal sag `<= 0.008–0.02 mm`** (matching modern slicer `Resolution = 0.003–0.004 mm` + `Slice gap closing radius = 0.01 mm`) and **adjacent segment tangent kink `<= 1.5°–2.0°`** so neither specular viewer highlights nor top-down studio-lit physical prints show polyline facets or layer-stacking offsets.
    - Avoid `smoothstep` (`3u² - 2u³`) for radial turbine swirls from rim to hub (its zero slopes at both ends concentrate bending into an abrupt mid-span elbow); prefer monotonic single-arc profiles such as `1 - cos(π u / 2)`.
 4. **Triangle Count Budget (`单件与总装面数预算`)**:
    - Target **`<= 25,000` triangles per STL part** and **`<= 45,000` triangles per assembly** so both the 3D Viewer and desktop slicers stay instant.

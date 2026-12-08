@@ -872,6 +872,11 @@ export function buildSlicerSetup(printerProfile, matInfo, partRecords, opts = {}
 
   const isPrusa = printerProfile.brand === 'prusa';
   const isBambu = printerProfile.brand === 'bambu';
+  const isLegacy8Bit = /\b(ender[\s-]*3(?!\s*v3)|mk3s?\+?|8[\s-]*bit|anet|cr[\s-]*10(?!\s*se))\b/i.test(printerProfile.name || '');
+  const needsArcFittingOff =
+    /\bh[23][a-z]?\b/i.test(printerProfile.name || '') ||
+    printerProfile.brand === 'orca' ||
+    /\b(klipper|voron|qidi|k1|k2|neptune|kobra|ratrig)\b/i.test(printerProfile.name || '');
   const isHighShrink = matInfo.shrinkagePct >= 0.65 || matInfo.enclosureRequired;
   const needsCornerEars = isHighShrink || maxSpanMm >= 80 || maxSlenderRatio >= 2.0 || !printerProfile.enclosed;
 
@@ -910,6 +915,22 @@ export function buildSlicerSetup(printerProfile, matInfo, partRecords, opts = {}
       value: '0.0 / 0.0 mm',
       reason: 'CAD already embeds calibrated material clearances—do not double-expand bores or hex sockets.',
     },
+    {
+      id: 'p_precision',
+      location: isPrusa ? 'Print → Advanced' : 'Quality → Precision',
+      setting: 'Resolution / Gap closing',
+      value: isLegacy8Bit ? '0.008–0.012 / 0.01 mm' : '0.004 / 0.01 mm',
+      reason: 'Lower BOTH together (default 0.049 mm gap-closing overrides fine resolution) for flawless curved walls; never set ≤0.002 or 0 at high speed (skips extrusions/zits).',
+    },
+    ...(needsArcFittingOff
+      ? [{
+          id: 'p_arc',
+          location: isPrusa ? 'Print → Advanced' : 'Quality → Precision',
+          setting: 'Arc fitting (G2/G3)',
+          value: 'Unchecked (OFF)',
+          reason: 'G2/G3 arcs conflict with native firmware curve planning on Bambu H2-series & Klipper machines (and do not improve wall quality).',
+        }]
+      : []),
     {
       id: 'p_topw',
       location: isPrusa ? 'Print → Advanced' : 'Quality → Line width',
@@ -1071,6 +1092,10 @@ export function buildSlicerSetup(printerProfile, matInfo, partRecords, opts = {}
     {
       id: 'chk_seam',
       label: 'Z-seam & modifiers: rotate round parts 1°–3° around Z if Aligned seams scatter; nudge modifier size ±0.3 mm if boundary bridges glitch.',
+    },
+    {
+      id: 'chk_mesh',
+      label: 'Wireframe check (external models): Right-click → Simplify model → Show wireframe (slider left, cancel) to verify fine curved triangles (prefer direct CAD STL over slicer STEP import).',
     },
   ];
 
