@@ -28,7 +28,7 @@
  *   --walls 3                     Baseline wall loops for filament estimation only
  *   --orient auto                 Orientation mode: auto|compact|y-align (default: auto)
  *   --nozzle 0.4                  Nozzle diameter in mm for estimation & advisories (default: 0.4)
- *   --gap 8                       Minimum XY gap between parts in mm (default: 8)
+ *   --gap 6                       Minimum XY gap between parts in mm (tight 6 mm cluster cuts travel ooze)
  *   --margin 8                    Build-plate perimeter keep-out margin in mm
  *   --notes "..."                 Optional user notes recorded in plate preview metadata
  *   --spec <spec.json>            JSON spec for per-part qty, material grouping, or explicit XY poses
@@ -869,6 +869,29 @@ export function buildSlicerSetup(printerProfile, matInfo, partRecords, opts = {}
     const nearSquare = w > 6 && w <= 85 && Math.abs(w - d) <= Math.max(1.6, w * 0.08);
     return nearSquare || /\b(knob|wheel|gear|ring|dial|pulley|cap|collar|spacer|roller)\b/i.test(p.fileName || p.label || '');
   });
+  const hasElevatedBridgeCeiling = (mesh) => {
+    if (!mesh?.vertices?.length || !mesh?.triangles?.length) return false;
+    let bridgeAreaMm2 = 0;
+    for (const [i0, i1, i2] of mesh.triangles) {
+      const a = mesh.vertices[i0], b = mesh.vertices[i1], c = mesh.vertices[i2];
+      if (!a || !b || !c) continue;
+      const zAvg = (a[2] + b[2] + c[2]) / 3;
+      if (zAvg <= 0.45) continue;
+      const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+      const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+      const cx = uy * vz - uz * vy;
+      const cy = uz * vx - ux * vz;
+      const cz = ux * vy - uy * vx;
+      const len = Math.hypot(cx, cy, cz);
+      if (len > 1e-8 && cz / len < -0.92) {
+        bridgeAreaMm2 += 0.5 * len;
+        if (bridgeAreaMm2 >= 4.0) return true;
+      }
+    }
+    return false;
+  };
+  const bridgedRoundParts = roundParts.filter((p) => hasElevatedBridgeCeiling(p.mesh));
+  const solidRoundParts = roundParts.filter((p) => !hasElevatedBridgeCeiling(p.mesh));
 
   const isPrusa = printerProfile.brand === 'prusa';
   const isBambu = printerProfile.brand === 'bambu';
@@ -939,11 +962,20 @@ export function buildSlicerSetup(printerProfile, matInfo, partRecords, opts = {}
       reason: 'Refines mating decks and angled chamfers for smoother contact surfaces.',
     },
     {
+      id: 'p_wall_order',
+      location: isPrusa ? 'Print → Perimeters' : 'Quality → Walls & Precision',
+      setting: 'Wall order & Precise wall',
+      value: isPrusa
+        ? 'External perimeters first (if ≤30° overhangs)'
+        : (defaultWalls >= 3 ? 'Inner/Outer/Inner · Precise wall ON' : 'Outer/Inner (or Precise wall ON)'),
+      reason: 'Prints outer cosmetic wall without sideways inner-wall squish—boosts XY accuracy and decouples internal floor hull-line pull.',
+    },
+    {
       id: 'p_avoid',
       location: isPrusa ? 'Print → Perimeters' : 'Quality → Walls & surfaces',
       setting: 'Avoid crossing walls',
-      value: 'Enabled (detour 200)',
-      reason: 'Routes travel moves along perimeters instead of dragging ooze/stringing across inner slots and bores.',
+      value: 'Enabled (detour 300 mm)',
+      reason: 'Routes travel moves along perimeters instead of dragging ooze/stringing across ribs, inner slots, and bores.',
     },
     {
       id: 'p_shells',
@@ -1007,9 +1039,9 @@ export function buildSlicerSetup(printerProfile, matInfo, partRecords, opts = {}
   filamentRows.push({
     id: 'f_cool_slow',
     location: 'Filament → Cooling',
-    setting: 'Slow down for layer cooling',
-    value: 'Unchecked (OFF)',
-    reason: 'Maintains uniform volumetric flow and consistent matte/gloss wall finish.',
+    setting: "Don't slow down outer walls",
+    value: 'Checked (ON) · or Cooling slowdown OFF',
+    reason: 'Locks 100% uniform matte/gloss outer-wall speed while letting hidden inner walls/infill slow down safely on narrow upper layers.',
   });
 
   if (matInfo.shrinkagePct >= 0.65) {
@@ -1057,14 +1089,35 @@ export function buildSlicerSetup(printerProfile, matInfo, partRecords, opts = {}
   ];
 
   const modRows = [];
-  if (roundParts.length > 0) {
-    const names = roundParts.slice(0, 3).map((p) => p.label).join(', ');
+  if (bridgedRoundParts.length > 0) {
+    const names = bridgedRoundParts.slice(0, 3).map((p) => p.label).join(', ');
+    modRows.push({
+      id: 'm_hollow_round_monotonic',
+      location: `Objects → ${names}`,
+      setting: 'Top / Internal solid pattern',
+      value: 'Monotonic line · 35% (NO Concentric!)',
+      reason: 'Internal side-slot/pocket ceiling requires straight wall-to-wall bridge lines; Concentric prints mid-air arcs that drop into the cavity!',
+    });
+  }
+  if (solidRoundParts.length > 0) {
+    const names = solidRoundParts.slice(0, 3).map((p) => p.label).join(', ');
     modRows.push({
       id: 'm_concentric',
       location: `Objects → ${names}`,
       setting: 'Top / Bottom pattern',
       value: 'Concentric · 35% infill',
-      reason: 'Aligns circular toolpaths with round rims/gears and reinforces hub torque walls.',
+      reason: 'Solid/open-top circular part (no suspended cavity ceiling): aligns circular toolpaths smoothly with rims/flutes.',
+    });
+  }
+  const totalInstances = activeParts.reduce((s, p) => s + Math.max(1, p.qty ?? 1), 0);
+  const maxPartHeightMm = activeParts.reduce((m, p) => Math.max(m, p.mesh?.sizeMm?.[2] || 0), 0);
+  if (totalInstances >= 2 && maxPartHeightMm > 0 && maxPartHeightMm <= 28) {
+    modRows.push({
+      id: 'm_by_object',
+      location: isPrusa ? 'Print → Output options' : 'Others → Special mode',
+      setting: 'Print sequence (optional)',
+      value: isPrusa ? 'Complete individual objects (+ Auto Arrange)' : 'By object (+ click Auto Arrange!)',
+      reason: 'Low-profile parts (≤28 mm): finishing one part at a time eliminates 100% of inter-part travel stringing—must Auto-Arrange for toolhead clearance!',
     });
   }
   modRows.push({
@@ -1126,7 +1179,7 @@ function parseCliArgs(argv) {
     layerHeight: 0.2,
     xyHoleComp: 0,
     xyContourComp: 0,
-    gap: 8,
+    gap: 6,
     margin: null,
     notes: '',
     specPath: '',

@@ -3,16 +3,17 @@ name: fdm-slicer-optimization
 description: >-
   Advanced FDM 3D slicer manual tuning and modifier checklist workflow (distilled
   from Factorian Designs' production methodology for Bambu Studio, OrcaSlicer,
-  and PrusaSlicer): coupled Resolution + Slice Gap Closing Radius tuning for
-  flawless curved walls (and Arc Fitting / STEP-vs-STL traps), lean-shell
-  subtractive slicing, surgical shape modifiers instead of fragile lightning
-  infill, outer-wall speed equalization for uniform surface gloss, first-layer
-  outside-in toolpath & squish/elephant-foot tuning, wall-crossing & Z-hop
-  cleanup, and top-surface single-dot extrusion elimination. Activate whenever
-  the user asks how to configure or optimize slicer settings, fix inconsistent or
-  rough curved walls, gloss banding, first-layer peeling, stringing, or rough top
-  layers, use slicer modifiers, or generate a manual slicer settings checklist
-  after placing models on a build plate.
+  and PrusaSlicer): fixing box/Benchy hull lines (wall decoupling, Inner/Outer/Inner
+  vs. Outer/Inner wall order, Precise Wall, shrink control, and Fuzzy Skin / base
+  camouflage), coupled Resolution + Slice Gap Closing Radius tuning for flawless
+  curved walls, lean-shell subtractive slicing, surgical shape modifiers instead
+  of fragile lightning infill, outer-wall speed equalization ("Don't slow down
+  outer walls"), first-layer outside-in toolpath tuning, 300 mm wall-crossing &
+  multi-object travel/By-Object cleanup, and top-surface single-dot elimination.
+  Activate whenever the user asks how to configure or optimize slicer settings,
+  fix hull/floor lines, inconsistent walls, gloss banding, first-layer peeling,
+  stringing, or rough top layers, use slicer modifiers, or generate a manual
+  slicer settings checklist after placing models on a build plate.
 ---
 
 # FDM Slicer Optimization & Surgical Modifier Guide
@@ -53,14 +54,21 @@ in hollow/batch parts:
 
 ---
 
-## Step 2: Travel Hygiene & Geometry-Matched Patterns (`防跨壁拉丝与纹路匹配`)
+## Step 2: Travel Hygiene, Multi-Object Strategy & Geometry-Matched Patterns (`防跨壁拉丝、多件同盘策略与纹路匹配`)
 
-Recommend these whenever the part has inner cavities, holes, or circular symmetry:
+Recommend these whenever the part has ribs/fins, inner cavities, holes, multiple copies, or circular symmetry:
 
-- **Enable `Avoid crossing walls` (`Quality → Walls and surfaces / 避免跨越外壁`)** with **`Max detour length = 200`** (`200 mm` or `200%`):
-  - *Why*: Stops the nozzle from dragging across inner/outer walls multiple times per layer, preventing interior oozing scars and stringing.
-- **Match Pattern to Geometry (`Concentric / 同心圆` for Circular/Rotational Parts)**:
-  - *Why*: On round cups, rings, caps, or cylindrical bosses, switching Top / Bottom / Internal solid patterns from linear zig-zags to **`Concentric`** aligns toolpaths smoothly with the perimeter and cuts short-segment vibration.
+- **Enable `Avoid crossing walls` (`Quality → Walls and surfaces / 避免跨越外壁`)** with **`Max detour length = 200–300 mm`** (enable on virtually every ribbed, slotted, or hollow print):
+  - *Why*: Even with overnight-dried filament and dialed retraction, tiny gap-fill moves on ribbed/slotted walls make the nozzle cross outer walls dozens of times per layer ("cheesy spaghetti" stringing).
+  - *Continuous-Loop Line-Width Rule (`0.5×–1.5× nozzle`, i.e., `0.20–0.60 mm` on a `0.4 mm` nozzle)*: If `Travel` preview still shows tiny gap-fill jumps inside thin ribs/walls, slightly reduce or adjust line width within `0.32–0.52 mm` so the thin wall slices cleanly as **2 unbroken continuous perimeter loops**.
+- **Multi-Object Travel & `By Object` Sequence (`多件同盘防拉丝三原则`)**:
+  - *Hero cosmetic quality*: Print **`1` object at a time** when chasing zero-compromise outer walls.
+  - *Multi-part `By layer` plates*: Pack objects **tightly close together** (`5–6 mm` XY gap) to minimize inter-object travel distance and nozzle ooze time.
+  - *Small / flat parts (`Others → Special mode → Print sequence = By object / 逐件打印`)*: Finishes each part completely before starting the next, **eliminating 100% of inter-object travel stringing**—**WARNING**: requires wide toolhead + gantry collision spacing around every part (always click **Auto Arrange** in the slicer after switching to `By object` so the printhead never crashes into finished parts!).
+- **Match Pattern to Geometry (`Monotonic` vs. `Concentric` — 10-Second Rule)**:
+  - *Default*: **`Monotonic` / `Monotonic line`** gives the smoothest unidirectional top sheen on flat/polygonal surfaces.
+  - *Round / Annular Parts*: Switch Top / Bottom / Internal solid patterns to **`Concentric`** on solid or open-top round cups, rings, ribbed trays, or cylindrical bosses for smooth contour-following paths and an intentional machined-ring finish.
+  - **CRITICAL EXCEPTION (`中空封顶/侧插槽/沉头桥接件严禁用同心顶面与同心内部实心层`)**: **NEVER** set `Top surface pattern` or `Internal solid infill pattern` to `Concentric` on any circular knob, thumbwheel, cap, or pulley that contains an **internal horizontal bridged cavity** (e.g., a side-entry captive hex-nut slot, buried magnet pocket, or inverted counterbore bridge)! Because `Concentric` extrudes circular rings around the center axis instead of straight wall-to-wall bridge lines, the inner rings print **in mid-air with zero support** over the hollow cavity and sag/drop directly into the slot! Keep **`Monotonic` / `Monotonic line`** (`Bottom surface` alone may still use `Concentric` if `Z = 0` is solid).
 - **Disable Unnecessary Z-Hop (`Printer Settings → Extruder → Z hop when retracted = 0 mm`)**:
   - *Why*: Default spiral/circle Z-hop (`0.4 mm`) adds tiny circular dwell moves on every retraction, increasing print time and leaving fine wisps without improving quality on rigid, well-adhered prints. *(Keep Z-hop ON only for fragile tall pin forests or delicate lattices prone to nozzle knock).*
 
@@ -89,20 +97,44 @@ Recommend this whenever a model has **round, cylindrical, organic, or curved inn
 
 ---
 
-## Step 4: Equalize Outer-Wall Speeds (`均衡外壁速度，消除阴阳面/光泽断层`)
+## Step 4: Wall Printing Order & Eliminating Box / Benchy Hull Lines (`内外壁顺序矩阵与消除盒底收缩横纹/船体线`)
 
-Recommend this whenever surface finish uniformity matters—**mandatory for Matte, Silk, and dark `PLA / PETG / ASA` filaments**:
+Whenever a box, lid, tray, enclosure, planter, or Benchy-like shell has an **internal horizontal floor or ledge** (`Layer time` preview jumps `10–15×` at that Z height), cooling contraction of the high-mass solid floor pulls connected outer walls **inward**, creating an ugly horizontal "Hull Line".
 
-- **Inspect Slice Preview in `Speed` Color Scheme (`切片预览 → 速度视图`)**:
-  - *Why*: Abrupt outer-wall speed drops across layers change cooling time and polymer shear, creating horizontal matte/gloss bands ("阴阳面").
-- **Uncheck `Slow down for overhangs` globally (`Speed → 悬垂降速 = OFF`)**:
-  - *Why*: Prevents shallow geometric curves from throttling entire outer-wall loops; re-enable **`Slow down for overhangs = ON` locally inside a modifier** only on steep internal/external overhangs that genuinely need cooling!
-- **Uncheck `Slow printing down for better layer cooling` (`Filament Settings → Cooling → 为获得更好层冷却而降低打印速度 = OFF`)**:
-  - *Why*: Locks in uniform volumetric flow and outer-wall speed from bottom to top. *(Caveat: keep cooling slowdown ON—or print multiple copies per plate—if the part tapers into a narrow spire `< 10–15 mm` wide with `< 4 s` layer times).*
+- **NEVER Try to Fix Hull Lines by Equalizing Layer Times (`切勿用拉平层时间来修盒底线`)**:
+  - *Why*: Using height-range speed modifiers or huge `Minimum layer time` (`e.g. 150 s`) to equalize layer times makes hull lines **visibly worse** by introducing erratic flow/speed changes while leaving thermal mass pull untouched!
+- **1. Choose the Right `Walls printing order` (`Quality → 壁打印顺序` 三选一矩阵) + `Precise wall`**:
+  - **`Inner / Outer / Inner` (`内/外/内` — Best Default Upgrade when `Wall loops >= 3`)**: Prints inner wall `#1`, then prints the **outer cosmetic wall `#2` completely isolated** (zero sideways squish from adjacent walls, symmetrical cooling/shrinking, crisp dimensional accuracy, and strong hull-line decoupling!), then fills middle wall `#3`. *(Do NOT use with only `2` walls—it silently falls back to `Outer/Inner` with more visible seams).*
+  - **`Outer / Inner` (`外/内` — Best for `2`-Wall Vertical / Boxy Precision Parts with Overhangs `<= 30°`)**: Prints the outer wall first with zero inner-wall squish for ultra-clean vertical walls and tight XY dimensions, at the cost of weaker steep overhangs.
+  - **`Inner / Outer` + `Precise wall = ON` (`Quality → Precision → 精准外壁`)**: Keep `Inner/Outer` when steep overhangs (`> 40°`) need an inner wall to grab onto, and enable **`Precise wall`** to reduce outer-wall overlap and mildly decouple inner-wall pull.
+- **2. Slicer-Side Wall Decoupling (`解耦实心楼板与外壁`)**:
+  - Uncheck **`Ensure vertical shell thickness`** so the slicer does not pack extra solid-infill bridges tying stepped inner floors to the outer wall; verify in Slice Preview that an air/sparse gap separates the inner floor's top skin from the outer wall *(caution: adding too many wall loops can close this gap and worsen the line!)*.
+  - *Last-resort STL-only hacks*: Lowering `Infill/wall overlap` (`15% → 0%` or negative) or narrowing `Classic` wall line width + raising `Filter out tiny gaps` decouples the floor (**warn**: `<= 0%` overlap weakens structural floor-to-wall joints—cosmetic parts only).
+- **3. Shrink Control (`收缩控制：强冷 + 全线种等速 + 低收缩耗材`)**:
+  - **Fast Cooling on Low-Warp Plastics**: For **`PLA`**, run **`100%` part cooling fan + open chamber / cool ambient** to freeze outer walls before floor mass contracts *(never do this on `ABS/ASA/PC/PA`, which will warp!)*.
+  - **Synchronize Feature Speeds**: Setting inner-wall, solid-infill, and sparse-infill speeds equal (or close) to **`Outer wall speed`** stabilizes melt flow and shrinkage across floor vs. wall layers.
+  - **Material Choice**: Fiber-reinforced (`PLA-CF`, `PETG-CF`, `PA-CF`) and low-shrink filaments shrink far less and hide residual transitions with micro-matte texture.
+- **4. Visual Camouflage & CAD Root Fix (`Fuzzy Skin` 掩蔽与 CAD 根治)**:
+  - In the slicer, **`Others → Fuzzy skin`** (global, painted, or modifier-band) hides hull lines on grips/planters.
+  - When CAD (`model.mjs`) is editable, combine with CAD decoupling (**interior floor-edge chamfer**, **segmented internal support tabs** instead of `360°` continuous ledges, and **low bed-anchored floor + exterior `45°` chamfer-then-fillet base**—100% eliminates hull lines even on white PLA!).
 
 ---
 
-## Step 5: Bulletproof First Layer (`首层防翻车三板斧`)
+## Step 5: Equalize Outer-Wall Speeds (`均衡外壁速度，消除阴阳面/光泽断层`)
+
+Recommend this whenever surface finish uniformity matters—**mandatory for Matte, Silk, and dark `PLA / PETG / ASA` filaments** (slow outer walls extrude hotter and look **glossy**; fast outer walls extrude cooler and look **matte**):
+
+- **Inspect Slice Preview in `Speed` Color Scheme (`切片预览 → 速度视图`)**:
+  - *Why*: Abrupt outer-wall speed drops on small upper layers or curved bases create horizontal glossy-vs-matte bands ("阴阳面").
+- **Preferred Fix — Enable `Don't slow down outer walls` (`Filament Settings → Cooling → 不降低外壁速度 = ON`, OrcaSlicer & modern Bambu Studio)**:
+  - *Why it beats disabling layer cooling altogether*: Keeps the **outer cosmetic wall at 100% constant speed** on narrow upper sections while **slowing down only hidden inner walls & infill** so narrow spires/necks still cool safely without heat-soak deformation!
+  - *(Fallback on older Bambu Studio / slicers without that checkbox)*: Uncheck `Slow printing down for better layer cooling` on wide parts, **or** keep it ON / print multiple copies when narrow top cross-sections (`< 10–15 mm`) risk overheating.
+- **Harmonize Overhang & Outer-Wall Speeds (`悬垂与外壁速度拉齐`)**:
+  - Uncheck **`Slow down for overhangs`** globally (`Speed → 悬垂降速 = OFF`)—re-enabling it locally via modifier only where needed—**or** on vase/planter bases with curved lower overhangs, slightly raise `Overhang speed` while moderating `Outer wall speed` so both print at nearly the same speed without exceeding overhang cooling limits.
+
+---
+
+## Step 6: Bulletproof First Layer (`首层防翻车三板斧`)
 
 Recommend these for reliable adhesion and crisp bottom edges:
 
@@ -119,7 +151,7 @@ Recommend these for reliable adhesion and crisp bottom edges:
 
 ---
 
-## Step 6: Surgical Shape Modifiers Instead of Global Bloat or Lightning Infill (`局部几何修改器实战`)
+## Step 7: Surgical Shape Modifiers Instead of Global Bloat or Lightning Infill (`局部几何修改器实战`)
 
 Never recommend `Lightning infill` for parts with floating internal floors or functional walls—lightning branches are paper-thin, wiggle during extrusion (~1-in-30 batch failure rate), and waste stray branches on side walls where zero support is needed. Use **Shape Modifiers** (`Right-click object → Add modifier → Cylinder / Cube / Sphere`) instead:
 
@@ -137,7 +169,7 @@ Never recommend `Lightning infill` for parts with floating internal floors or fu
 
 ---
 
-## Step 7: Extra Clean Top Layers & Seam Alignment (`极致顶面与消除单点挤出麻点`)
+## Step 8: Extra Clean Top Layers & Seam Alignment (`极致顶面与消除单点挤出麻点`)
 
 Recommend these final Slice Preview checks before hitting Print:
 

@@ -134,6 +134,25 @@ peeling torque at perimeter corners on `Z = 0`.
    - Keep `part_height_Z / min(bed_span_X, bed_span_Y) <= 3.0` and ensure true
      `Z = 0` flat contact area is substantial (never rest a part on a line or
      point).
+8. **Eliminating Box / Benchy Hull Lines on Containers, Lids & Trays (`消除盒底/内隔板外墙收缩横纹`)**:
+   - Whenever a high-mass horizontal internal floor or shelf ties directly into a
+     thin vertical outer wall, cooling contraction of the solid floor pulls the
+     outer wall **inward** at the floor `Z` plane (equalizing slicer layer times
+     makes this *worse*; CAD geometry decoupling is the true root fix!):
+     - **Interior Floor-Edge Chamfer + Sufficient Rim Thickness**: Add a
+       **`1.2–3.0 mm × 45°` chamfer along all interior floor-to-wall edges** and
+       keep upper walls `>= 1.8–2.4 mm` thick so the floor's top solid skin
+       terminates on an inner gap rather than pulling directly on the outer wall.
+     - **Low Bed-Coupled Floor + Exterior Chamfer-Then-Fillet Base**: Keep solid
+       bottom floors near `Z = 0` (build-plate adhesion restrains shrinkage) and,
+       on cosmetic boxes/planters/trays, transition the **`0.5–0.8 mm × 45°`
+       `Z = 0` chamfer smoothly into an `R = 2.5–6.0 mm` exterior fillet or
+       curved/angled base taper** spanning past the internal floor `Z` height (or
+       add swept exterior ribs/flutes across the floor band)—making any micron
+       pull 100% invisible even on glossy/white `PLA`.
+     - **Segment Internal Support Ledges**: Never wrap a continuous `360°`
+       horizontal shelf halfway up an outer wall when `3–6` **segmented rest
+       tabs/pads** can carry the mating insert with fractionally localized mass.
 
 ---
 

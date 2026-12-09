@@ -67,7 +67,21 @@ against these core FDM invariants:
      (Bambu Studio: `Brim type = Painted` + toolbar **`Brim Ears`**, `0.0 mm` gap
      on ABS/ASA; OrcaSlicer: `Brim type = Mouse ear`, `0.0 mm` gap)—or use
      `cad.mouseEar(x, y, { diameter: 18, height: 0.4 })` only when the user
-     explicitly asks for baked-in tear-off CAD discs.
+     explicitly asks for baked-in tear-off CAD discs;
+   - **Anti-Hull-Line / Anti-Box-Line Floor Decoupling (`盒体/盖子/托盘消除"盒底收缩横纹"准则`)**:
+     On boxes, lids, trays, canisters, and housings where an internal horizontal
+     floor meets vertical outer walls, thermal contraction of the high-mass floor
+     pulls outer walls inward at that `Z` height:
+     1. Add a generous **`1.2–3.0 mm × 45°` interior floor-to-wall chamfer** and
+        keep upper rims `>= 1.8–2.4 mm` thick so solid floor top layers decouple
+        from the outer cosmetic wall;
+     2. Keep solid floors close to `Z = 0` where bed adhesion resists shrinkage,
+        and where exterior styling allows, profile the **outer base across the
+        floor `Z` height** with a **`0.5–0.8 mm × 45°` bottom chamfer transitioning
+        into an `R = 2.5–6.0 mm` exterior fillet / angled base taper** (or swept
+        vertical ribs) so any residual pull blends invisibly;
+     3. Replace continuous `360°` mid-height internal support ledges with
+        **`3–6` discrete segmented rest tabs**.
 3. **Zero-Support Geometry (`免支撑与水滴侧孔`)**: Keep overhangs `<= 45°–50°`
    from vertical; crown horizontal side bores (`Ø > 4 mm`) with a **`45°`
    teardrop / gothic arch** so tops never droop; keep flat straight bridges
